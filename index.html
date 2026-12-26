@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chinaflow — projects</title>
+<meta name="description" content="Small verifiable tools: CoreShell, Tiny34K, DeAI Mark.">
+<style>
+:root{--bg:#fcf9f2;--ink:#1e1e1e;--mut:#726c63;--red:#a63a2b;--line:#e5ded0;--card:#fffdf8}
+@media(prefers-color-scheme:dark){:root{--bg:#171512;--ink:#ece6da;--mut:#a39a8b;--red:#d97a63;--line:#33302a;--card:#1f1c18}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+main{max-width:880px;margin:0 auto;padding:28px 20px 64px;border-left:3px solid var(--red)}
+.top{display:flex;justify-content:flex-end;gap:8px}
+.pill{display:inline-flex;align-items:center;height:36px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);text-decoration:none;font-weight:600;font-size:14px;cursor:pointer}
+h1{font-family:Georgia,"Songti SC",serif;font-size:40px;margin:18px 0 4px}
+.lead{color:var(--mut);margin:0 0 36px}
+.card{display:block;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px 24px;margin:16px 0;text-decoration:none;color:var(--ink)}
+.card:hover{border-color:var(--red)}
+.card h2{margin:0 0 6px;font-size:24px;font-family:Georgia,"Songti SC",serif}
+.card p{margin:0 0 12px;color:var(--mut)}
+.num{font-variant-numeric:tabular-nums;font-weight:700;color:var(--red)}
+.links{font-size:14px}.links a{color:var(--red);margin-right:16px}
+footer{color:var(--mut);font-size:13px;margin-top:40px;border-top:1px solid var(--line);padding-top:16px}
+</style>
+</head>
+<body>
+<main>
+<div class="top">
+<button class="pill" id="langBtn" type="button">中文</button>
+<a class="pill" href="https://x.com/_chinaflow" rel="noopener">𝕏 <span data-en="About" data-zh="关于我">About</span></a>
+</div>
+<h1>chinaflow</h1>
+<p class="lead" data-en="Small tools that verify their own work. New capability becomes a core, integrated into the system." data-zh="小工具，自己验自己的活。新能力做成核，集成到系统上。">Small tools that verify their own work. New capability becomes a core, integrated into the system.</p>
+
+<section class="card">
+<h2>CoreShell</h2>
+<p data-en="Exact-execution runtime: a large model schedules, verifiable small cores execute. Continual learning by growing cores, not by drifting weights." data-zh="精确执行运行时：大模型调度，可验证小核执行。持续学习靠长核，不靠权重漂移。">Exact-execution runtime: a large model schedules, verifiable small cores execute. Continual learning by growing cores, not by drifting weights.</p>
+<p><span class="num">56</span> <span data-en="cores ·" data-zh="核 ·">cores ·</span> <span class="num">38</span> <span data-en="tools" data-zh="工具">tools</span></p>
+<p class="links"><a href="https://coreshell-project.github.io/coreshell/" data-en="Demo" data-zh="演示">Demo</a><a href="https://github.com/coreshell-project/coreshell" data-en="Repository" data-zh="仓库">Repository</a></p>
+</section>
+
+<section class="card">
+<h2>Tiny34K</h2>
+<p data-en="One 22,330-byte model file, three jobs: extract article text from a URL, score a headline for concreteness, flag AI-flavoured phrasing with fixes." data-zh="一个 22,330 字节的模型文件，三件事：给网址抽正文，给一句话打具体度分，给一段文案查套话并标改法。">One 22,330-byte model file, three jobs: extract article text from a URL, score a headline for concreteness, flag AI-flavoured phrasing with fixes.</p>
+<p><span class="num">22,330 B</span> <span data-en="model · 3 tasks" data-zh="模型 · 三任务">model · 3 tasks</span></p>
+<p class="links"><a href="https://tiny34k.github.io/tiny34k/" data-en="Demo" data-zh="演示">Demo</a><a href="https://github.com/tiny34k/tiny34k" data-en="Repository" data-zh="仓库">Repository</a></p>
+</section>
+
+<section class="card">
+<h2>DeAI Mark</h2>
+<p data-en="A font that marks AI-flavoured phrasing as you type, wavy underlines compiled into the typeface itself." data-zh="打字时就标出 AI 味套话的字体，波浪线编进字体本身。">A font that marks AI-flavoured phrasing as you type, wavy underlines compiled into the typeface itself.</p>
+<p><span class="num">10,000 + 10,000</span> <span data-en="phrases, Chinese and English" data-zh="条词组，中英各一万">phrases, Chinese and English</span></p>
+<p class="links"><a href="https://deai-mark.github.io/deai-mark/" data-en="Demo" data-zh="演示">Demo</a><a href="https://github.com/deai-mark/deai-mark" data-en="Repository" data-zh="仓库">Repository</a></p>
+</section>
+
+<footer data-en="Built in the open. Each project page carries its own demos and numbers." data-zh="公开构建。每个项目页有自己的演示和数字。">Built in the open. Each project page carries its own demos and numbers.</footer>
+</main>
+<script>
+var lang=new URLSearchParams(location.search).get('lang')==='zh'?'zh':'en';
+function apply(){
+  document.documentElement.lang=lang==='zh'?'zh-CN':'en';
+  document.querySelectorAll('[data-en]').forEach(function(el){el.textContent=el.dataset[lang];});
+  document.getElementById('langBtn').textContent=lang==='zh'?'English':'中文';
+}
+document.getElementById('langBtn').onclick=function(){lang=lang==='zh'?'en':'zh';apply();};
+apply();
+</script>
+</body>
+</html>
