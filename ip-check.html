@@ -18,7 +18,7 @@ button{margin-top:24px;padding:10px 18px;border:0;border-radius:999px;background
 <div id="list"></div>
 <button onclick="location.reload()">重新检测</button>
 <script>
-const NOTES={"DNS 解析服务器":"替你查域名的服务器是谁，VPN 没管住 DNS 时会暴露真实网络","DNS 是否泄漏":"解析在国内、出口在国外，就是泄漏","JA4 和上次比":"JA4 认的是浏览器握手方式，换 IP、开 VPN 都不变","和上次打开比":"开 VPN、无痕、清 Cookie 后再打开，编号没变就是甩不掉","音频指纹":"让浏览器算一段声音，硬件差异留下特征","传感器":"手机传感器在不在、准不准，都能拼指纹","键盘布局":"键盘是 QWERTY 还是别的布局","Client Hints":"UA 的替代品，浏览器主动报的平台信息","行为生物识别":"不用设备信息，靠你怎么打字滑动认人","TLS 指纹 JA4":"加密握手的方式认浏览器，插件和 VPN 都改不了","FingerprintJS 访客编号":"换 IP、清 Cookie、无痕模式，这个编号大概率还是同一个","编号置信度":"编号有多稳，越高越难甩掉","定位授权":"允许过定位的网站能拿精确 GPS，没允许只能查城市级","摄像头授权":"允许过就能开摄像头","麦克风授权":"允许过就能录音","通知授权":"允许过就能给你推通知","音视频设备":"有几个麦克风摄像头，不用授权就能数","带声音自动播放":"直播站靠这个判断能不能自动出声","页面是否在前台":"切到后台网站也知道","电量":"电量百分比也能拼指纹","时区":"和 IP 所在地对不上，网站就知道你用了 VPN","语言":"语言和 IP 国家对不上，也是 VPN 的信号","平台 / 屏幕":"屏幕尺寸加系统，缩小到一小批设备","CPU 线程 / 内存":"设备档次，拼进指纹里认人","触摸点":"分得清手机、平板、电脑","Cookie / 本地存储":"网站存标记的地方，清了还会用指纹认回来","Do Not Track":"开了反而更显眼，多数人不开","连接类型":"网速和延迟，能猜你在本地还是绕远路","UA":"浏览器和系统版本，最基础的一层","Canvas":"网页偷画一幅图量样子，同一设备每次一样，换 IP 也认得出你","显卡":"显卡型号，拼进指纹","已装字体":"装了哪些字体，组合很独特","WebRTC 泄漏 IP":"视频通话技术会绕过部分代理，把真实 IP 发给网页","公网 IP":"网站默认就拿到这个，不用你同意","双源不一致":"出口在轮换，常见于代理池","所在地":"IP 库查的城市级位置，不精确","ISP":"你用的哪家网络","组织 / ASN":"这段 IP 归谁，机房还是宽带看这里","IP 类型判定":"机房 IP 多半是 VPN，住宅 IP 更像真人","IP 时区":"IP 所在地的时区","时区不一致":"最容易暴露 VPN 的一项","语言与所在地":"语言和 IP 国家对不上"};
+const NOTES={"硬件接口":"蓝牙 USB 这些接口在不在，也拼指纹","传感器接口":"陀螺仪磁力计这些传感器，校准误差能认设备","动作传感器授权":"iOS 上陀螺仪数据要授权才给，网站查得到你给没给","DNS 解析服务器":"替你查域名的服务器是谁，VPN 没管住 DNS 时会暴露真实网络","DNS 是否泄漏":"解析在国内、出口在国外，就是泄漏","JA4 和上次比":"JA4 认的是浏览器握手方式，换 IP、开 VPN 都不变","和上次打开比":"开 VPN、无痕、清 Cookie 后再打开，编号没变就是甩不掉","音频指纹":"让浏览器算一段声音，硬件差异留下特征","传感器":"手机传感器在不在、准不准，都能拼指纹","键盘布局":"键盘是 QWERTY 还是别的布局","Client Hints":"UA 的替代品，浏览器主动报的平台信息","行为生物识别":"不用设备信息，靠你怎么打字滑动认人","TLS 指纹 JA4":"加密握手的方式认浏览器，插件和 VPN 都改不了","FingerprintJS 访客编号":"换 IP、清 Cookie、无痕模式，这个编号大概率还是同一个","编号置信度":"编号有多稳，越高越难甩掉","定位授权":"允许过定位的网站能拿精确 GPS，没允许只能查城市级","摄像头授权":"允许过就能开摄像头","麦克风授权":"允许过就能录音","通知授权":"允许过就能给你推通知","音视频设备":"有几个麦克风摄像头，不用授权就能数","带声音自动播放":"直播站靠这个判断能不能自动出声","页面是否在前台":"切到后台网站也知道","电量":"电量百分比也能拼指纹","时区":"和 IP 所在地对不上，网站就知道你用了 VPN","语言":"语言和 IP 国家对不上，也是 VPN 的信号","平台 / 屏幕":"屏幕尺寸加系统，缩小到一小批设备","CPU 线程 / 内存":"设备档次，拼进指纹里认人","触摸点":"分得清手机、平板、电脑","Cookie / 本地存储":"网站存标记的地方，清了还会用指纹认回来","Do Not Track":"开了反而更显眼，多数人不开","连接类型":"网速和延迟，能猜你在本地还是绕远路","UA":"浏览器和系统版本，最基础的一层","Canvas":"网页偷画一幅图量样子，同一设备每次一样，换 IP 也认得出你","显卡":"显卡型号，拼进指纹","已装字体":"装了哪些字体，组合很独特","WebRTC 泄漏 IP":"视频通话技术会绕过部分代理，把真实 IP 发给网页","公网 IP":"网站默认就拿到这个，不用你同意","双源不一致":"出口在轮换，常见于代理池","所在地":"IP 库查的城市级位置，不精确","ISP":"你用的哪家网络","组织 / ASN":"这段 IP 归谁，机房还是宽带看这里","IP 类型判定":"机房 IP 多半是 VPN，住宅 IP 更像真人","IP 时区":"IP 所在地的时区","时区不一致":"最容易暴露 VPN 的一项","语言与所在地":"语言和 IP 国家对不上"};
 const sections={};
 function add(sec,k,v,cls){(sections[sec]=sections[sec]||[]).push([k,v,cls||""]);render();}
 function render(){document.getElementById("list").innerHTML=Object.entries(sections).map(([s,rows])=>
@@ -75,6 +75,10 @@ fetch("https://kittens.sh/api/clean").then(r=>r.json()).then(d=>{
   if(prev&&ja4)add("网络","JA4 和上次比",prev===ja4?"没变，换 IP 也一样":"变了",prev===ja4?"warn":"ok");
   if(ja4)localStorage.setItem("ja4_last",ja4);}catch(e){}
 }).catch(()=>add("网络","TLS 指纹 JA4","查询失败"));
+add("指纹","硬件接口",[navigator.bluetooth?"蓝牙":"",navigator.usb?"USB":"",navigator.serial?"串口":"",navigator.hid?"HID":"",navigator.getGamepads?"手柄":"",navigator.vibrate?"震动":""].filter(Boolean).join("，")||"无");
+add("指纹","传感器接口",[window.Accelerometer?"加速度计":"",window.Gyroscope?"陀螺仪":"",window.Magnetometer?"磁力计":"",window.AmbientLightSensor?"环境光":"",window.ProximitySensor?"距离":""].filter(Boolean).join("，")||"浏览器未开放");
+if(window.DeviceMotionEvent&&typeof DeviceMotionEvent.requestPermission==="function")
+ add("权限","动作传感器授权","需要点按授权，iOS 陀螺仪数据要先经你同意");
 // FingerprintJS 开源版:拼全部信号成访客编号
 import("https://openfpcdn.io/fingerprintjs/v4").then(FingerprintJS=>FingerprintJS.load())
  .then(fp=>fp.get()).then(r=>{
