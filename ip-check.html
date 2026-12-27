@@ -68,8 +68,8 @@ if(navigator.keyboard&&navigator.keyboard.getLayoutMap)
  navigator.keyboard.getLayoutMap().then(m=>add("指纹","键盘布局",m.get("KeyQ")+"/"+m.get("KeyW")+"/"+m.get("KeyA"))).catch(()=>{});
 if(navigator.userAgentData)add("浏览器","Client Hints",navigator.userAgentData.platform+" · "+navigator.userAgentData.brands.map(b=>b.brand+" "+b.version).join(", "));
 add("指纹","行为生物识别","打字节奏、鼠标轨迹、滑动速度现在也算指纹，银行在用");
-fetch("https://tls.peet.ws/api/all").then(r=>r.json()).then(d=>{
- const ja4=d.tls&&d.tls.ja4;
+fetch("https://kittens.sh/api/clean").then(r=>r.json()).then(d=>{
+ const ja4=d.ja4;
  add("网络","TLS 指纹 JA4",ja4||"查不到","warn");
  try{const prev=localStorage.getItem("ja4_last");
   if(prev&&ja4)add("网络","JA4 和上次比",prev===ja4?"没变，换 IP 也一样":"变了",prev===ja4?"warn":"ok");
