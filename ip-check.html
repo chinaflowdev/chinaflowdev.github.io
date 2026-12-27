@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IP Check — what a website sees</title>
+<meta name="description" content="See what a website can learn about you: IP, timezone, language, device, WebRTC leak, fingerprint.">
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#f7f5f0;color:#1e1e1e}
+main{max-width:720px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:28px;margin:0 0 8px}.sub{color:#726c63;margin:0 0 28px}
+.row{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid #e5e0d5}
+.k{color:#726c63;flex:none}.v{text-align:right;word-break:break-all;font-variant-numeric:tabular-nums}
+.warn{color:#a63a2b;font-weight:600}.ok{color:#2e7d4f}
+button{margin-top:24px;padding:10px 18px;border:0;border-radius:999px;background:#1e1e1e;color:#fff;cursor:pointer}
+</style></head><body><main>
+<h1>网站能看到你什么</h1>
+<p class="sub">开 VPN 和关 VPN 各打开一次，对比下面这些值。数据只在你浏览器里算，IP 查询发给 ipapi.co。</p>
+<div id="list"></div>
+<button onclick="location.reload()">重新检测</button>
+<script>
+const rows=[];
+function add(k,v,cls){rows.push([k,v,cls||""]);render();}
+function render(){document.getElementById("list").innerHTML=rows.map(r=>
+ `<div class="row"><span class="k">${r[0]}</span><span class="v ${r[2]}">${r[1]}</span></div>`).join("");}
+const tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
+add("时区",tz+" (UTC"+(-new Date().getTimezoneOffset()/60>=0?"+":"")+(-new Date().getTimezoneOffset()/60)+")");
+add("语言",navigator.language+" / "+(navigator.languages||[]).join(", "));
+add("设备",navigator.platform+" · "+screen.width+"×"+screen.height+" · DPR "+devicePixelRatio);
+add("CPU 线程 / 内存",(navigator.hardwareConcurrency||"?")+" 线程 / "+(navigator.deviceMemory?navigator.deviceMemory+" GB":"未知"));
+add("触摸点",navigator.maxTouchPoints);
+add("UA",navigator.userAgent);
+// canvas 指纹
+try{const c=document.createElement("canvas");const x=c.getContext("2d");
+x.textBaseline="top";x.font="14px Arial";x.fillText("fingerprint-test",2,2);
+let h=0;const s=c.toDataURL();for(let i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0;}
+add("Canvas 指纹",h.toString(16));}catch(e){add("Canvas 指纹","不可用");}
+// WebRTC 泄漏
+try{const pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+pc.createDataChannel("");const ips=new Set();
+pc.onicecandidate=e=>{if(!e.candidate)return;
+ const m=e.candidate.candidate.match(/(\d+\.\d+\.\d+\.\d+)/);
+ if(m)ips.add(m[1]);};
+pc.createOffer().then(o=>pc.setLocalDescription(o));
+setTimeout(()=>{const pub=[...ips].filter(i=>!/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(i));
+ add("WebRTC 泄漏 IP",pub.length?pub.join(", "):"未泄漏公网 IP",pub.length?"warn":"ok");},2500);
+}catch(e){add("WebRTC","不可用");}
+// IP 信息
+fetch("https://ipapi.co/json/").then(r=>r.json()).then(d=>{
+ add("公网 IP",d.ip||"未知");
+ add("IP 所在地",(d.city||"")+" "+(d.region||"")+" "+(d.country_name||""));
+ add("运营商 / 组织",d.org||"未知");
+ const org=(d.org||"").toLowerCase();
+ const dc=/amazon|google|microsoft|cloudflare|digitalocean|vultr|linode|ovh|hetzner|alibaba|tencent|hosting|datacenter|vpn|proxy/.test(org);
+ add("IP 类型",dc?"机房 / VPN 出口":"疑似住宅 IP",dc?"warn":"ok");
+ add("IP 时区",d.timezone||"未知",(d.timezone&&d.timezone!==tz)?"warn":"ok");
+ if(d.timezone&&d.timezone!==tz)add("时区不一致","浏览器时区和 IP 时区对不上，网站能看出你用了 VPN","warn");
+}).catch(()=>add("公网 IP","查询失败"));
+</script></main></body></html>
