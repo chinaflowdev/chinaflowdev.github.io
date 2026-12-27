@@ -18,7 +18,7 @@ button{margin-top:24px;padding:10px 18px;border:0;border-radius:999px;background
 <div id="list"></div>
 <button onclick="location.reload()">重新检测</button>
 <script>
-const NOTES={"定位授权":"允许过定位的网站能拿精确 GPS，没允许只能查城市级","摄像头授权":"允许过就能开摄像头","麦克风授权":"允许过就能录音","通知授权":"允许过就能给你推通知","音视频设备":"有几个麦克风摄像头，不用授权就能数","带声音自动播放":"直播站靠这个判断能不能自动出声","页面是否在前台":"切到后台网站也知道","电量":"电量百分比也能拼指纹","时区":"和 IP 所在地对不上，网站就知道你用了 VPN","语言":"语言和 IP 国家对不上，也是 VPN 的信号","平台 / 屏幕":"屏幕尺寸加系统，缩小到一小批设备","CPU 线程 / 内存":"设备档次，拼进指纹里认人","触摸点":"分得清手机、平板、电脑","Cookie / 本地存储":"网站存标记的地方，清了还会用指纹认回来","Do Not Track":"开了反而更显眼，多数人不开","连接类型":"网速和延迟，能猜你在本地还是绕远路","UA":"浏览器和系统版本，最基础的一层","Canvas":"网页偷画一幅图量样子，同一设备每次一样，换 IP 也认得出你","显卡":"显卡型号，拼进指纹","已装字体":"装了哪些字体，组合很独特","WebRTC 泄漏 IP":"视频通话技术会绕过部分代理，把真实 IP 发给网页","公网 IP":"网站默认就拿到这个，不用你同意","双源不一致":"出口在轮换，常见于代理池","所在地":"IP 库查的城市级位置，不精确","ISP":"你用的哪家网络","组织 / ASN":"这段 IP 归谁，机房还是宽带看这里","IP 类型判定":"机房 IP 多半是 VPN，住宅 IP 更像真人","IP 时区":"IP 所在地的时区","时区不一致":"最容易暴露 VPN 的一项","语言与所在地":"语言和 IP 国家对不上"};
+const NOTES={"FingerprintJS 访客编号":"换 IP、清 Cookie、无痕模式，这个编号大概率还是同一个","编号置信度":"编号有多稳，越高越难甩掉","定位授权":"允许过定位的网站能拿精确 GPS，没允许只能查城市级","摄像头授权":"允许过就能开摄像头","麦克风授权":"允许过就能录音","通知授权":"允许过就能给你推通知","音视频设备":"有几个麦克风摄像头，不用授权就能数","带声音自动播放":"直播站靠这个判断能不能自动出声","页面是否在前台":"切到后台网站也知道","电量":"电量百分比也能拼指纹","时区":"和 IP 所在地对不上，网站就知道你用了 VPN","语言":"语言和 IP 国家对不上，也是 VPN 的信号","平台 / 屏幕":"屏幕尺寸加系统，缩小到一小批设备","CPU 线程 / 内存":"设备档次，拼进指纹里认人","触摸点":"分得清手机、平板、电脑","Cookie / 本地存储":"网站存标记的地方，清了还会用指纹认回来","Do Not Track":"开了反而更显眼，多数人不开","连接类型":"网速和延迟，能猜你在本地还是绕远路","UA":"浏览器和系统版本，最基础的一层","Canvas":"网页偷画一幅图量样子，同一设备每次一样，换 IP 也认得出你","显卡":"显卡型号，拼进指纹","已装字体":"装了哪些字体，组合很独特","WebRTC 泄漏 IP":"视频通话技术会绕过部分代理，把真实 IP 发给网页","公网 IP":"网站默认就拿到这个，不用你同意","双源不一致":"出口在轮换，常见于代理池","所在地":"IP 库查的城市级位置，不精确","ISP":"你用的哪家网络","组织 / ASN":"这段 IP 归谁，机房还是宽带看这里","IP 类型判定":"机房 IP 多半是 VPN，住宅 IP 更像真人","IP 时区":"IP 所在地的时区","时区不一致":"最容易暴露 VPN 的一项","语言与所在地":"语言和 IP 国家对不上"};
 const sections={};
 function add(sec,k,v,cls){(sections[sec]=sections[sec]||[]).push([k,v,cls||""]);render();}
 function render(){document.getElementById("list").innerHTML=Object.entries(sections).map(([s,rows])=>
@@ -56,6 +56,12 @@ pc.createOffer().then(o=>pc.setLocalDescription(o));
 setTimeout(()=>{const pub=[...ips].filter(i=>!/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(i));
  add("网络","WebRTC 泄漏 IP",pub.length?pub.join(", "):"未泄漏公网 IP",pub.length?"warn":"ok");},2500);
 }catch(e){add("网络","WebRTC","不可用");}
+// FingerprintJS 开源版:拼全部信号成访客编号
+import("https://openfpcdn.io/fingerprintjs/v4").then(FingerprintJS=>FingerprintJS.load())
+ .then(fp=>fp.get()).then(r=>{
+  add("指纹","FingerprintJS 访客编号",r.visitorId,"warn");
+  add("指纹","编号置信度",Math.round(r.confidence.score*100)+"%");
+ }).catch(()=>add("指纹","FingerprintJS","加载失败"));
 // 权限与设备状态:不用你同意就能查授权状态
 if(navigator.permissions){["geolocation","camera","microphone","notifications"].forEach(name=>{
  navigator.permissions.query({name}).then(p=>{
