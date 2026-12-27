@@ -7,15 +7,15 @@
 body{font-family:system-ui,sans-serif;margin:0;background:#f7f5f0;color:#1e1e1e}
 main{max-width:720px;margin:0 auto;padding:32px 20px 64px}
 h1{font-size:28px;margin:0 0 8px}.sub{color:#726c63;margin:0 0 28px}
-h2{font-size:13px;margin:36px 0 0;color:#a63a2b;letter-spacing:.08em}#verdict{font-size:17px;line-height:1.6;background:#fff;border:1px solid #e5e0d5;border-radius:12px;padding:16px 18px;margin-bottom:8px}
+h2{font-size:13px;margin:36px 0 0;color:#a63a2b;letter-spacing:.08em}
 .row{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid #e5e0d5}
 .k{color:#726c63;flex:none}.v{text-align:right;word-break:break-all;font-variant-numeric:tabular-nums}
-.note{color:#a39a8b;font-size:13px;text-align:right;margin:-6px 0 8px}.warn{color:#a63a2b;font-weight:600}.ok{color:#2e7d4f}
+.note{color:#a39a8b;font-size:13px;margin-top:3px}.row{flex-wrap:wrap}.note{flex-basis:100%}.warn{color:#a63a2b;font-weight:600}.ok{color:#2e7d4f}
 button{margin-top:24px;padding:10px 18px;border:0;border-radius:999px;background:#1e1e1e;color:#fff;cursor:pointer}
 </style></head><body><main>
 <h1>网站能看到你什么</h1>
 <p class="sub">开 VPN 和关 VPN 各打开一次对比。检测在你浏览器里跑，IP 查询发给 ipwho.is 和 ipapi.co 两家交叉验证。</p>
-<div id="verdict"></div><div id="list"></div>
+<div id="list"></div>
 <button onclick="location.reload()">重新检测</button>
 <script>
 const NOTES={"和上次打开比":"开 VPN、无痕、清 Cookie 后再打开，编号没变就是甩不掉","音频指纹":"让浏览器算一段声音，硬件差异留下特征","传感器":"手机传感器在不在、准不准，都能拼指纹","键盘布局":"键盘是 QWERTY 还是别的布局","Client Hints":"UA 的替代品，浏览器主动报的平台信息","行为生物识别":"不用设备信息，靠你怎么打字滑动认人","TLS 指纹 JA4":"加密握手的方式认浏览器，插件和 VPN 都改不了","FingerprintJS 访客编号":"换 IP、清 Cookie、无痕模式，这个编号大概率还是同一个","编号置信度":"编号有多稳，越高越难甩掉","定位授权":"允许过定位的网站能拿精确 GPS，没允许只能查城市级","摄像头授权":"允许过就能开摄像头","麦克风授权":"允许过就能录音","通知授权":"允许过就能给你推通知","音视频设备":"有几个麦克风摄像头，不用授权就能数","带声音自动播放":"直播站靠这个判断能不能自动出声","页面是否在前台":"切到后台网站也知道","电量":"电量百分比也能拼指纹","时区":"和 IP 所在地对不上，网站就知道你用了 VPN","语言":"语言和 IP 国家对不上，也是 VPN 的信号","平台 / 屏幕":"屏幕尺寸加系统，缩小到一小批设备","CPU 线程 / 内存":"设备档次，拼进指纹里认人","触摸点":"分得清手机、平板、电脑","Cookie / 本地存储":"网站存标记的地方，清了还会用指纹认回来","Do Not Track":"开了反而更显眼，多数人不开","连接类型":"网速和延迟，能猜你在本地还是绕远路","UA":"浏览器和系统版本，最基础的一层","Canvas":"网页偷画一幅图量样子，同一设备每次一样，换 IP 也认得出你","显卡":"显卡型号，拼进指纹","已装字体":"装了哪些字体，组合很独特","WebRTC 泄漏 IP":"视频通话技术会绕过部分代理，把真实 IP 发给网页","公网 IP":"网站默认就拿到这个，不用你同意","双源不一致":"出口在轮换，常见于代理池","所在地":"IP 库查的城市级位置，不精确","ISP":"你用的哪家网络","组织 / ASN":"这段 IP 归谁，机房还是宽带看这里","IP 类型判定":"机房 IP 多半是 VPN，住宅 IP 更像真人","IP 时区":"IP 所在地的时区","时区不一致":"最容易暴露 VPN 的一项","语言与所在地":"语言和 IP 国家对不上"};
@@ -126,11 +126,8 @@ Promise.all([
  const res=/telecom|unicom|mobile|broadband|communications|fiber|cable|dsl|residential/i;
  if(res.test(isp)){score-=2;why.push("ISP 是宽带运营商");}
  const verdict=score>=3?"机房 / VPN 出口":score<=-1?"住宅 IP":"不确定";
- document.getElementById("verdict").textContent=
-  "结论：你的出口是"+verdict+"，在"+country+" "+city+"。"+
-  (score>=3?"网站一眼能看出你用了 VPN。":"看起来像真人在本地上网。")+
-  "指纹编号换 IP 也甩不掉，见下面指纹一节。";
- add("IP","IP 类型判定",verdict+(why.length?"（"+why.join("，")+"）":""),score>=3?"warn":score<=-1?"ok":"");
+
+ add("IP","IP 类型判定",verdict+" · 置信度 "+(score>=4?"高":score>=2||score<=-2?"中":"低")+(why.length?"（"+why.join("，")+"）":""),score>=3?"warn":score<=-1?"ok":"");
  const ipTz=(a&&a.timezone&&a.timezone.id)||(b&&b.timezone)||"";
  add("IP","IP 时区",ipTz||"未知",(ipTz&&ipTz!==tz)?"warn":"ok");
  if(ipTz&&ipTz!==tz)add("IP","时区不一致","浏览器 "+tz+" 对 IP "+ipTz+"，网站能看出用了 VPN","warn");
