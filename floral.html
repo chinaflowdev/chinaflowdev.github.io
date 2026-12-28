@@ -134,6 +134,9 @@ h1 .dot{color:var(--pink)}
 .controls-col{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start}
 .controls-col .panel+.panel{margin-top:0}
 .preview-col{margin-top:22px}
+.file-notice{display:none;margin-top:12px;padding:12px 14px;border:1px solid #d9b8c2;background:#fdf3f5;border-radius:4px;line-height:1.6}
+.file-notice.on{display:block}
+.file-notice b{color:#a84a67}
 .cut-status{font-size:13px;color:var(--green);line-height:1.8;margin:12px 2px 0;min-height:20px}
 .cut-status.err{color:#b03a3a}
 .panel,.stage{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:26px;box-shadow:none}
@@ -195,12 +198,13 @@ a{color:var(--pink)}
           <button class="btn primary" id="pickBtn" type="button">选择文件</button>
           <input type="file" id="fileInput" accept="image/*,video/*" hidden>
         </div>
+        <p class="file-notice" id="fileNotice" aria-live="polite"></p>
         <div class="row" style="margin-top:12px">
           <button class="btn ghost" id="demoBtn" type="button">先看示例</button>
         </div>
       </section>
 
-      <section class="panel">
+      <section class="panel" id="stepStyle">
         <h2>二、选纹理</h2>
         <p class="hint">人物和背景分开选。选了风格，还能只用其中一个图案。</p>
         <div class="region"><h3>人物</h3><p class="hint">默认真实版，全部图案混排。</p><div class="chips"><button class="chip" type="button" data-region="person" data-style="none" aria-pressed="false">不渲染</button><button class="chip" type="button" data-region="person" data-style="real" aria-pressed="true">真实版</button><button class="chip" type="button" data-region="person" data-style="sakura" aria-pressed="false">樱花版</button><button class="chip" type="button" data-region="person" data-style="ascii" aria-pressed="false">ASCII版</button><button class="chip" type="button" data-region="person" data-style="emoji" aria-pressed="false">Emoji版</button></div><label for="personPattern">图案</label><select id="personPattern"></select></div>
@@ -282,6 +286,7 @@ a{color:var(--pink)}
 
         <div class="row export-row">
           <button class="btn" id="compareBtn" type="button">按住看原图</button>
+          <button class="btn" id="invertBtn" type="button" aria-pressed="false">反选人物/背景</button>
           <button class="btn pink" id="exportBtn" type="button">导出 PNG 图片</button>
         </div>
         <div class="progress" id="progress"><i id="progressBar"></i></div>
@@ -313,6 +318,7 @@ var state = {
   maskCanvas: null,      // image/demo person mask
   videoMasks: [],        // [{t, canvas}] for video
   cutting: false,
+  invert: false,
   raf: 0
 };
 var STYLE_NAMES = { none:"不渲染", orig:"原图背景", paper:"纯色底", real:"真实版", sakura:"樱花版", ascii:"ASCII 版", emoji:"Emoji 版" };
@@ -333,6 +339,7 @@ function params(){
     fillMode: $("fillMode").value,
     bgMode: state.bgStyle==="orig"?"orig":(state.bgStyle==="paper"?"paper":"fade"),
     personMask: currentMask(),
+    invert: state.invert,
     vine: $("vine").checked,
     leaf: $("leaf").checked,
     bloom: $("bloom").checked
@@ -517,6 +524,50 @@ function drawSprite(ctx,img,x,y,size,angle){
   ctx.save(); ctx.translate(x,y); ctx.rotate(angle||0); ctx.drawImage(img,-w/2,-h/2,w,h); ctx.restore(); return true;
 }
 
+
+/* 没抠图时认人：边框是背景样本，离背景越远越像主体；
+   再只留靠画面中央的最大连通块，树、地面这类边上的一片不算人。 */
+function approxPersonMask(cells, cols, rows, p){
+  var br=0,bg2=0,bb=0,bn=0,x,y,i;
+  for(x=0;x<cols;x++){ [x,(rows-1)*cols+x].forEach(function(j){br+=cells[j].r;bg2+=cells[j].g;bb+=cells[j].b;bn++;}); }
+  for(y=0;y<rows;y++){ [y*cols,y*cols+cols-1].forEach(function(j){br+=cells[j].r;bg2+=cells[j].g;bb+=cells[j].b;bn++;}); }
+  br/=bn; bg2/=bn; bb/=bn;
+  var cand=new Uint8Array(cols*rows);
+  for(y=0;y<rows;y++)for(x=0;x<cols;x++){
+    i=y*cols+x; var c=cells[i];
+    var dist=Math.sqrt((c.r-br)*(c.r-br)+(c.g-bg2)*(c.g-bg2)+(c.b-bb)*(c.b-bb))/441;
+    var cx=(x+0.5)/cols-0.5, cy=(y+0.5)/rows-0.5;
+    var center=1-Math.min(1,Math.sqrt(cx*cx*1.6+cy*cy*0.7)*1.7);
+    var score=dist*0.78+center*0.34+(c.sat>0.3?0.08:0);
+    if(score>0.34 && dist>0.13) cand[i]=1;
+  }
+  // connected components, keep best central one
+  var seen=new Uint8Array(cols*rows), best=null, bestScore=-1;
+  for(i=0;i<cand.length;i++){
+    if(!cand[i]||seen[i]) continue;
+    var stack=[i], comp=[], sx=0, sy=0; seen[i]=1;
+    while(stack.length){
+      var j=stack.pop(); comp.push(j); sx+=(j%cols)/cols; sy+=Math.floor(j/cols)/rows;
+      var jx=j%cols, jy=Math.floor(j/cols);
+      [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d){
+        var nx=jx+d[0], ny=jy+d[1];
+        if(nx<0||ny<0||nx>=cols||ny>=rows) return;
+        var k=ny*cols+nx;
+        if(cand[k]&&!seen[k]){seen[k]=1;stack.push(k);}
+      });
+    }
+    if(comp.length<Math.max(6,cols*rows*0.004)) continue;
+    var mx=sx/comp.length-0.5, my=sy/comp.length-0.5;
+    var centrality=1-Math.min(1,Math.sqrt(mx*mx*1.8+my*my));
+    var sc=comp.length*(0.35+centrality);
+    if(sc>bestScore){bestScore=sc;best=comp;}
+  }
+  var mask=new Uint8Array(cols*rows);
+  if(best) best.forEach(function(j){mask[j]=1;});
+  else for(i=0;i<cells.length;i++) if(isFilled(cells[i],p)) mask[i]=1;
+  return mask;
+}
+
 /* ---------- main render ---------- */
 var ASCII_RAMP = " .:-=+*#%@";
 function pickEmoji(cell){
@@ -563,10 +614,15 @@ function render(ctx, W, H, style, p, source, sw, sh, pattern, bgStyle, bgPattern
     mc.drawImage(p.personMask, 0, 0, cols, rows);
     try { pm = mc.getImageData(0,0,cols,rows).data; } catch(e){ pm = null; }
   }
-  for (i=0;i<cells.length;i++){
-    var on = pm ? (pm[i*4+3] > 90 || pm[i*4] > 90) : isFilled(cells[i],p);
-    if (on){ mask[i]=1; filled++; }
+  if (pm){
+    for (i=0;i<cells.length;i++) if (pm[i*4+3] > 90 && pm[i*4] > 90) mask[i]=1;
+  } else if (p.fillMode === "person"){
+    mask = approxPersonMask(cells, cols, rows, p);
+  } else {
+    for (i=0;i<cells.length;i++) if (isFilled(cells[i],p)) mask[i]=1;
   }
+  if (p.invert) for (i=0;i<mask.length;i++) mask[i]=mask[i]?0:1;
+  for (i=0;i<mask.length;i++) if (mask[i]) filled++;
 
   function regionMask(isPerson){
     var m=new Uint8Array(cols*rows);
@@ -724,7 +780,7 @@ function setStatus(msg, err){
   var s = $("status"); s.textContent = msg || ""; s.className = "status" + (err?" err":"");
 }
 function refreshChrome(){
-  $("badge").textContent = "人物 · "+STYLE_NAMES[state.personStyle]+" / 背景 · "+STYLE_NAMES[state.bgStyle];
+  $("badge").textContent = (state.invert?"已反选 · ":"")+"人物 · "+STYLE_NAMES[state.personStyle]+" / 背景 · "+STYLE_NAMES[state.bgStyle];
   $("stageTitle").textContent = "五、预览导出 · " + state.name;
   $("transport").className = "transport" + (state.kind==="video" ? " on" : "");
   $("exportBtn").textContent = state.kind==="video" ? "导出 WebM 视频" : "导出 PNG 图片";
@@ -735,7 +791,7 @@ function refreshChrome(){
 }
 function loadDemo(){
   stopVideoLoop(); clearMask(true);
-  state.kind="demo"; state.source=demoCanvas; state.sw=960; state.sh=640; state.name="示例";
+  state.invert=false; syncInvertBtn(); state.kind="demo"; state.source=demoCanvas; state.sw=960; state.sh=640; state.name="示例";
   fitCanvas(); refreshChrome(); drawPreview();
   setStatus("这是示例。上传图片或视频后，会换成你的文件。");
 }
@@ -805,7 +861,7 @@ function refreshLibrary(){
       fs.textContent = fmtSize(item.size) + " · " + new Date(item.at).toLocaleDateString("zh-CN");
       meta.appendChild(fn); meta.appendChild(fs);
       var load = document.createElement("button"); load.className="btn"; load.type="button"; load.textContent="载入";
-      load.onclick = function(){ loadBlob(item.blob, item.name); };
+      load.onclick = function(){ state.invert=false; syncInvertBtn(); showFileNotice(item.name, item.type||"", item.size||0, true); loadBlob(item.blob, item.name); };
       var del = document.createElement("button"); del.className="btn ghost"; del.type="button"; del.textContent="删除";
       del.onclick = function(){
         idbTx("readwrite", function(store){ return store.delete(item.id); }).then(refreshLibrary);
@@ -850,14 +906,29 @@ function loadBlob(blob, name){
     setStatus("只支持图片和视频文件。", true);
   }
 }
+function showFileNotice(name, type, size, saved){
+  var el=$("fileNotice"); if(!el) return;
+  var kind=type.indexOf("video")===0?"视频":"图片";
+  el.innerHTML="";
+  var b=document.createElement("b"); b.textContent="已放入"+kind+"：";
+  el.appendChild(b);
+  el.appendChild(document.createTextNode(name+"（"+kind+" · "+fmtSize(size)+"）"+(saved?"，已存到浏览器本地。":"，正在存到浏览器本地…")+"下一步：选人物和背景的纹理，要抠图去第三步，预览在页面最后。"));
+  el.className="file-notice on";
+}
 function handleFile(file){
   if (!file) return;
   if (file.type.indexOf("image")!==0 && file.type.indexOf("video")!==0){
     setStatus("只支持图片和视频文件。", true); return;
   }
+  state.invert=false; syncInvertBtn();
+  showFileNotice(file.name, file.type, file.size, false);
   loadBlob(file, file.name);
-  saveToLibrary(file, file.name, "source");
-  setStatus("已存到本地，正在生成预览。");
+  saveToLibrary(file, file.name, "source").then(function(){
+    showFileNotice(file.name, file.type, file.size, true);
+  });
+  setStatus("已放入"+(file.type.indexOf("video")===0?"视频":"图片")+"「"+file.name+"」，已存本地。下一步选纹理，预览在页面最后。");
+  var step=$("stepStyle");
+  if(step) setTimeout(function(){ step.scrollIntoView({behavior:"smooth",block:"start"}); },350);
 }
 
 /* ---------- video transport ---------- */
@@ -1126,6 +1197,11 @@ async function runCutout(){
   }
 }
 
+function syncInvertBtn(){
+  var b=$("invertBtn"); if(!b) return;
+  b.setAttribute("aria-pressed", state.invert?"true":"false");
+  b.textContent = state.invert ? "已反选（点回人物）" : "反选人物/背景";
+}
 /* ---------- wiring ---------- */
 $("pickBtn").addEventListener("click", function(){ $("fileInput").click(); });
 $("fileInput").addEventListener("change", function(){
@@ -1144,6 +1220,10 @@ drop.addEventListener("drop", function(e){
   handleFile(f);
 });
 $("demoBtn").addEventListener("click", loadDemo);
+$("invertBtn").addEventListener("click", function(){
+  state.invert=!state.invert; syncInvertBtn(); drawPreview();
+  setStatus(state.invert?"已反选：现在纹理填背景，人物留底。":"已切回：纹理填人物，背景纯色底。");
+});
 $("cutBtn").addEventListener("click", runCutout);
 $("cutClearBtn").addEventListener("click", function(){ clearMask(false); drawPreview(); });
 $("showMask").addEventListener("change", function(){ if (state.kind !== "video" || video.paused) drawPreview(); });
