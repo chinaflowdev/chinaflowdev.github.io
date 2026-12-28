@@ -268,13 +268,6 @@ a{color:#c65d7b}
         <div class="progress" id="progress"><i id="progressBar"></i></div>
         <p class="status" id="status" aria-live="polite"></p>
       </section>
-
-      <details class="code">
-        <summary>算法代码（就是上面正在跑的这一套）</summary>
-        <p>核心思路：把画面切成格子，每格取平均色和亮度；亮度低于阈值、或颜色够鲜明的格子判定为主体。主体格之间沿格边连藤蔓，叶子按亮度梯度方向转，花按比例占大格。每格的随机数由坐标哈希决定，所以视频逐帧转换时花纹不闪烁。视频导出用 canvas.captureStream + MediaRecorder，全程本地。</p>
-        <pre id="algoPre"></pre>
-        <button class="btn" id="copyCode" type="button">复制算法代码</button>
-      </details>
     </div>
   </div>
 
@@ -964,69 +957,6 @@ function syncOutputs(){
     syncOutputs();
     if (state.kind !== "video" || video.paused) drawPreview();
   });
-});
-
-/* ---------- algorithm code text ---------- */
-var ALGO = [
-"// 花纹电影管线 · 核心算法（纯本地，无服务器）",
-"// 1. 切格取样：每格取平均色、亮度、饱和度",
-"function sample(source, cols, rows) {",
-"  const c = document.createElement('canvas');",
-"  c.width = cols; c.height = rows;",
-"  const ctx = c.getContext('2d');",
-"  ctx.drawImage(source, 0, 0, cols, rows);",
-"  const d = ctx.getImageData(0, 0, cols, rows).data;",
-"  return Array.from({length: cols*rows}, (_, i) => {",
-"    const r=d[i*4], g=d[i*4+1], b=d[i*4+2];",
-"    return { r, g, b,",
-"      lum: (0.2126*r + 0.7152*g + 0.0722*b) / 255,",
-"      sat: (Math.max(r,g,b)-Math.min(r,g,b)) / Math.max(r,g,b) };",
-"  });",
-"}",
-"",
-"// 2. 主体判定：暗部，或颜色够鲜明的区域",
-"const filled = cell => cell.lum < thresh",
-"                    || (cell.sat > 0.32 && cell.lum < thresh + 0.18);",
-"",
-"// 3. 坐标哈希随机：同一格每帧长同一朵花，视频不闪",
-"const hash = (x, y, s=0) => {",
-"  const n = Math.sin(x*127.1 + y*311.7 + s*74.7) * 43758.5453;",
-"  return n - Math.floor(n);",
-"};",
-"",
-"// 4. 逐格绘制：藤蔓连相邻主体格，叶顺亮度梯度，花占大格",
-"for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {",
-"  if (!filled(cells[y*cols+x])) continue;",
-"  if (mask[y*cols+x+1]) drawVine(cx, cy, cx+cw, cy);   // 沿格边走",
-"  if (hash(x, y, 33) < flowerRatio) drawFlower(cx, cy, cw*0.78);",
-"  else drawLeaf(cx, cy, cw*0.95, gradientAngle(x, y)); // 小叶按方向",
-"}",
-"",
-"// 5. 视频导出：canvas 录制，全程本地",
-"const stream = canvas.captureStream(30);",
-"const rec = new MediaRecorder(stream, { mimeType: 'video/webm' });",
-"rec.ondataavailable = e => chunks.push(e.data);",
-"rec.onstop = () => download(new Blob(chunks, {type:'video/webm'}));",
-"video.currentTime = 0; rec.start(); video.play();",
-"video.onended = () => rec.stop();",
-"",
-"// 6. 素材存储：IndexedDB，只存这台设备",
-"indexedDB.open('hua-wen-dian-ying', 1); // store: files {blob,name,kind}"
-].join("\n");
-$("algoPre").textContent = ALGO;
-$("copyCode").addEventListener("click", function(){
-  function done(){ setStatus("算法代码已复制。"); }
-  if (navigator.clipboard && navigator.clipboard.writeText){
-    navigator.clipboard.writeText(ALGO).then(done, function(){ fallback(); });
-  } else fallback();
-  function fallback(){
-    var ta = document.createElement("textarea");
-    ta.value = ALGO; document.body.appendChild(ta);
-    ta.select();
-    try { document.execCommand("copy"); done(); }
-    catch(e){ setStatus("复制失败，展开代码手动选吧。", true); }
-    ta.remove();
-  }
 });
 
 /* ---------- init ---------- */
