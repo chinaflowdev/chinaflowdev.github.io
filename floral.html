@@ -202,6 +202,9 @@ a{color:var(--pink)}
 .verify-error.on{display:block}
 .verify-actions{display:flex;gap:10px;margin-top:20px}
 .verify-actions .btn{flex:1}
+.verify-follow{margin-top:18px;padding-top:16px;border-top:1px solid var(--line);text-align:center}
+.verify-follow p{margin:0 0 10px!important}
+.verify-follow .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 22px;text-decoration:none}
 .edit-canvas{width:100%;height:auto;display:block;border-radius:4px;border:1px solid var(--line);background:#f4eee1;touch-action:none;cursor:crosshair}
 .brush-row .btn[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fdfaf4}
 .frame-nav{display:flex;align-items:center;gap:8px;margin-top:12px}
@@ -479,6 +482,10 @@ a{color:var(--pink)}
     <div class="verify-actions">
       <button class="btn" id="verifyCancel" type="button">取消</button>
       <button class="btn pink" type="submit">验证并导出</button>
+    </div>
+    <div class="verify-follow">
+      <p>也可以先关注我，再回来粘贴原贴地址。</p>
+      <a class="btn" href="https://x.com/_chinaflow" target="_blank" rel="noopener">𝕏 关注我</a>
     </div>
   </form>
 </div>
