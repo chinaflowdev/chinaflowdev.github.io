@@ -209,6 +209,30 @@ a{color:var(--pink)}
 .frame-nav input[type="range"]{flex:1 1 auto;min-width:0}
 .frame-label{font-size:13px;color:var(--muted);margin-top:6px}
 .btn[disabled]{opacity:.45;cursor:default}
+/* 选帧弹窗 */
+.frame-pick-backdrop{position:fixed;inset:0;z-index:1100;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(43,38,32,.48);backdrop-filter:blur(3px)}
+.frame-pick-backdrop.on{display:flex}
+.frame-pick-dialog{width:min(860px,100%);max-height:92vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:24px;box-shadow:0 24px 70px rgba(43,38,32,.24)}
+.frame-pick-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:6px}
+.frame-pick-head h2{font-family:"Songti SC","Noto Serif SC",serif;font-size:20px;font-weight:600;letter-spacing:.08em;margin:0}
+.frame-pick-dialog .hint{color:var(--muted);font-size:13px;line-height:1.8;margin:0 0 14px}
+#framePickVideo{display:block;width:100%;max-height:50vh;background:#201a15;border:1px solid var(--line);border-radius:6px;object-fit:contain}
+.frame-pick-transport{display:flex;align-items:center;gap:8px;margin-top:12px}
+.frame-pick-transport .btn{flex:0 0 auto}
+.frame-pick-transport input[type="range"]{flex:1 1 auto;min-width:0}
+.frame-pick-time{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.thumb-strip-wrap{position:relative;margin-top:14px}
+.thumb-strip{display:flex;gap:6px;overflow-x:auto;padding:4px 2px 8px;scrollbar-width:thin}
+.thumb{flex:0 0 auto;padding:0;border:2px solid var(--line);border-radius:5px;background:#f4eee1;overflow:hidden;cursor:pointer;min-height:0;text-align:center}
+.thumb canvas,.thumb img{display:block;width:104px;height:auto;aspect-ratio:16/10;object-fit:cover;background:#e9dfcf}
+.thumb span{display:block;font-size:11px;color:var(--muted);padding:3px 0 4px;font-variant-numeric:tabular-nums}
+.thumb.edited span{color:var(--pink);font-weight:700}
+.thumb.active{border-color:var(--pink);box-shadow:0 0 0 1px var(--pink)}
+.thumb-playhead{position:absolute;top:0;bottom:8px;width:2px;background:var(--pink);pointer-events:none;opacity:0}
+.frame-pick-actions{display:flex;gap:10px;margin-top:16px}
+.frame-pick-actions .btn{flex:1}
+@media (max-width:640px){.frame-pick-dialog{padding:18px}.thumb canvas,.thumb img{width:84px}.frame-pick-time{display:none}}
+
 @media (max-width:520px){.verify-dialog{padding:22px}.verify-actions{flex-direction:column-reverse}}
 </style>
 </head>
@@ -264,6 +288,7 @@ a{color:var(--pink)}
           <button class="btn" id="editPrevFrame" type="button">上一帧</button>
           <input type="range" id="editFrameSlider" min="0" max="0" step="1" value="0" aria-label="选择要调整的帧">
           <button class="btn" id="editNextFrame" type="button">下一帧</button>
+          <button class="btn" id="editPickFrameBtn" type="button">选帧</button>
         </div>
         <p class="frame-label" id="editFrameLabel">图片不用选帧。</p>
         <canvas class="edit-canvas" id="editCanvas" width="640" height="420"></canvas>
@@ -406,6 +431,35 @@ a{color:var(--pink)}
     </div>
   </form>
 </div>
+
+<div class="frame-pick-backdrop" id="framePickBackdrop" role="dialog" aria-modal="true" aria-labelledby="framePickTitle">
+  <div class="frame-pick-dialog">
+    <div class="frame-pick-head">
+      <h2 id="framePickTitle">选帧</h2>
+      <button class="btn ghost" id="framePickClose" type="button" aria-label="关闭">✕</button>
+    </div>
+    <p class="hint">播放或拖动时间轴定位，也可以点下面的缩略图跳过去。粉色时间是已经调整过的帧附近。选好点「就这一帧」，回到调整区改这一帧。</p>
+    <video id="framePickVideo" playsinline muted preload="auto"></video>
+    <div class="frame-pick-transport">
+      <button class="btn" id="framePickPrev" type="button">上一帧</button>
+      <button class="btn primary" id="framePickPlay" type="button">▶ 播放</button>
+      <button class="btn" id="framePickNext" type="button">下一帧</button>
+      <input type="range" id="framePickSeek" min="0" max="1000" step="1" value="0" aria-label="视频时间轴">
+      <span class="frame-pick-time" id="framePickTime">0.00 / 0.00 秒</span>
+    </div>
+    <p class="frame-label" id="framePickLabel">第 1 帧</p>
+    <div class="thumb-strip-wrap">
+      <div class="thumb-strip" id="frameThumbStrip"></div>
+      <div class="thumb-playhead" id="frameThumbPlayhead"></div>
+    </div>
+    <p class="cut-status" id="framePickStatus" aria-live="polite"></p>
+    <div class="frame-pick-actions">
+      <button class="btn" id="framePickCancel" type="button">取消</button>
+      <button class="btn pink" id="framePickConfirm" type="button">就这一帧</button>
+    </div>
+  </div>
+</div>
+<video id="frameThumbVideo" playsinline muted preload="auto" style="display:none"></video>
 
 <video id="srcVideo" playsinline muted loop style="display:none"></video>
 
@@ -1774,6 +1828,7 @@ function syncEditFrameUI(){
   var isVideo = state.kind === "video" && !!video.duration;
   $("editPrevFrame").disabled = !isVideo;
   $("editNextFrame").disabled = !isVideo;
+  $("editPickFrameBtn").disabled = !isVideo;
   slider.disabled = !isVideo;
   if (!isVideo){ label.textContent = "图片不用选帧。"; return; }
   var total = editFrameCount();
@@ -1869,6 +1924,210 @@ async function gotoEditFrame(idx){
     setEditStatus("第 " + (idx + 1) + " 帧（" + (video.currentTime || 0).toFixed(2) + " 秒）。涂抹只改这一帧。");
   }
   syncEditFrameUI();
+}
+/* ---------- frame picker modal ---------- */
+var framePick = { open:false, dragging:false, wasPlaying:false, token:0, thumbs:[], cache:null };
+function seekEl(el, t){
+  return new Promise(function(resolve){
+    var done = false;
+    function fin(){ if (!done){ done = true; el.removeEventListener("seeked", fin); resolve(); } }
+    el.addEventListener("seeked", fin);
+    try { el.currentTime = t; } catch(e){ fin(); return; }
+    setTimeout(fin, 1500);
+  });
+}
+function framePickEls(){
+  return { v:$("framePickVideo"), seek:$("framePickSeek"), play:$("framePickPlay"),
+           time:$("framePickTime"), label:$("framePickLabel"), strip:$("frameThumbStrip"),
+           head:$("frameThumbPlayhead"), status:$("framePickStatus") };
+}
+function syncFramePickUI(){
+  var e = framePickEls(), dur = e.v.duration || video.duration || 0, t = e.v.currentTime || 0;
+  if (dur > 0 && !framePick.dragging) e.seek.value = Math.round(t / dur * 1000);
+  e.time.textContent = t.toFixed(2) + " / " + dur.toFixed(2) + " 秒";
+  var total = editFrameCount(), idx = Math.min(editFrameIndex(t), Math.max(0, total - 1));
+  var edited = !!state.editSessions[idx];
+  e.label.textContent = "第 " + (idx + 1) + " / " + total + " 帧 · " + t.toFixed(2) + " 秒" +
+    (edited ? " · 这一帧已调整过" : "");
+  e.play.textContent = e.v.paused ? "▶ 播放" : "⏸ 暂停";
+  // highlight nearest thumbnail and move the playhead over the strip
+  var best = -1, bd = 1e9;
+  framePick.thumbs.forEach(function(th, i){
+    var d = Math.abs(th.t - t);
+    if (d < bd){ bd = d; best = i; }
+  });
+  framePick.thumbs.forEach(function(th, i){
+    th.el.classList.toggle("active", i === best);
+  });
+  if (best >= 0 && dur > 0){
+    var strip = e.strip, th = framePick.thumbs[best].el;
+    var x = th.offsetLeft + th.offsetWidth * Math.min(1, Math.max(0,
+      (t - framePick.thumbs[best].t) / Math.max(0.001, dur / Math.max(1, framePick.thumbs.length)) + 0.5));
+    e.head.style.opacity = "1";
+    e.head.style.left = (x - strip.scrollLeft) + "px";
+  } else e.head.style.opacity = "0";
+}
+function buildThumbStrip(items){
+  var e = framePickEls();
+  e.strip.innerHTML = "";
+  framePick.thumbs = items.map(function(item){
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "thumb";
+    b.setAttribute("aria-label", "跳到 " + item.t.toFixed(1) + " 秒");
+    if (item.img){
+      var im = document.createElement("img"); im.src = item.img; im.alt = "";
+      b.appendChild(im);
+    } else {
+      var c = document.createElement("canvas"); c.width = 104; c.height = 65;
+      b.appendChild(c); item.canvas = c;
+    }
+    var sp = document.createElement("span");
+    var nearEdited = Object.keys(state.editSessions).some(function(k){
+      return Math.abs((+k) / EDIT_FPS - item.t) <= item.half;
+    });
+    if (nearEdited) b.classList.add("edited");
+    sp.textContent = item.t.toFixed(1) + "s" + (nearEdited ? " ·已调整" : "");
+    b.appendChild(sp);
+    b.addEventListener("click", function(){
+      var v = $("framePickVideo");
+      v.pause();
+      seekEl(v, Math.min(item.t, Math.max(0, (v.duration || 0) - 0.001))).then(syncFramePickUI);
+    });
+    e.strip.appendChild(b);
+    return { t:item.t, el:b, canvas:item.canvas || null };
+  });
+}
+async function generateThumbs(token){
+  var dur = video.duration || 0;
+  if (!dur || !currentURL) return;
+  if (framePick.cache && framePick.cache.url === currentURL &&
+      Math.abs(framePick.cache.dur - dur) < 0.01){
+    buildThumbStrip(framePick.cache.items);
+    $("framePickStatus").textContent = "";
+    syncFramePickUI();
+    return;
+  }
+  var count = Math.max(8, Math.min(24, Math.round(dur / 2)));
+  var items = [];
+  for (var i = 0; i < count; i++){
+    var t = count === 1 ? 0 : dur * i / (count - 1);
+    items.push({ t:Math.min(t, Math.max(0, dur - 0.05)), half:dur / count / 2 + 0.01 });
+  }
+  buildThumbStrip(items);
+  $("framePickStatus").textContent = "正在生成缩略图…";
+  var tv = $("frameThumbVideo");
+  if (tv.src !== currentURL) tv.src = currentURL;
+  if (tv.readyState < 1) await new Promise(function(r){
+    tv.addEventListener("loadedmetadata", r, { once:true }); setTimeout(r, 2000);
+  });
+  var captured = [];
+  for (var j = 0; j < items.length; j++){
+    if (token !== framePick.token || !framePick.open) return;
+    await seekEl(tv, items[j].t);
+    if (token !== framePick.token || !framePick.open) return;
+    var th = framePick.thumbs[j];
+    if (th && th.canvas && tv.videoWidth){
+      var c = th.canvas;
+      c.height = Math.max(40, Math.round(104 * tv.videoHeight / tv.videoWidth));
+      c.getContext("2d").drawImage(tv, 0, 0, c.width, c.height);
+      captured.push({ t:items[j].t, half:items[j].half, img:c.toDataURL("image/jpeg", 0.72) });
+    }
+    syncFramePickUI();
+  }
+  if (captured.length === items.length)
+    framePick.cache = { url:currentURL, dur:dur, items:captured };
+  $("framePickStatus").textContent = "";
+  syncFramePickUI();
+}
+async function openFramePicker(){
+  if (state.kind !== "video" || !video.duration){
+    setEditStatus("先放入视频，才能选帧。", true); return;
+  }
+  saveEditSession();
+  stopVideoLoop();
+  var e = framePickEls();
+  framePick.open = true;
+  var token = ++framePick.token;
+  $("framePickBackdrop").classList.add("on");
+  if (e.v.src !== currentURL) e.v.src = currentURL;
+  e.v.pause();
+  if (e.v.readyState < 1) await new Promise(function(r){
+    e.v.addEventListener("loadedmetadata", r, { once:true }); setTimeout(r, 2000);
+  });
+  if (token !== framePick.token || !framePick.open) return;
+  await seekEl(e.v, Math.min(video.currentTime || 0, Math.max(0, (e.v.duration || 1) - 0.001)));
+  syncFramePickUI();
+  generateThumbs(token);
+  $("framePickConfirm").focus();
+}
+function closeFramePicker(){
+  framePick.open = false;
+  framePick.token++;
+  var v = $("framePickVideo");
+  if (v) v.pause();
+  $("framePickBackdrop").classList.remove("on");
+}
+async function confirmFramePicker(){
+  var v = $("framePickVideo");
+  var idx = editFrameIndex(v.currentTime || 0);
+  closeFramePicker();
+  await gotoEditFrame(idx);
+  var c = $("editCanvas");
+  if (c) c.scrollIntoView({ behavior:"smooth", block:"center" });
+}
+function bindFramePicker(){
+  var e = framePickEls();
+  $("editPickFrameBtn").addEventListener("click", openFramePicker);
+  $("framePickClose").addEventListener("click", closeFramePicker);
+  $("framePickCancel").addEventListener("click", closeFramePicker);
+  $("framePickConfirm").addEventListener("click", confirmFramePicker);
+  $("framePickBackdrop").addEventListener("click", function(ev){
+    if (ev.target === this) closeFramePicker();
+  });
+  document.addEventListener("keydown", function(ev){
+    if (framePick.open && ev.key === "Escape") closeFramePicker();
+  });
+  e.play.addEventListener("click", function(){
+    if (e.v.paused){
+      if (e.v.ended) e.v.currentTime = 0;
+      e.v.play().then(syncFramePickUI).catch(function(){
+        $("framePickStatus").textContent = "播放被浏览器拦下了，再点一次。";
+      });
+    } else { e.v.pause(); syncFramePickUI(); }
+  });
+  $("framePickPrev").addEventListener("click", function(){
+    e.v.pause();
+    seekEl(e.v, Math.max(0, (e.v.currentTime || 0) - 1 / EDIT_FPS)).then(syncFramePickUI);
+  });
+  $("framePickNext").addEventListener("click", function(){
+    e.v.pause();
+    seekEl(e.v, Math.min(Math.max(0, (e.v.duration || 0) - 0.001),
+      (e.v.currentTime || 0) + 1 / EDIT_FPS)).then(syncFramePickUI);
+  });
+  e.seek.addEventListener("pointerdown", function(){
+    framePick.dragging = true;
+    framePick.wasPlaying = !e.v.paused;
+    e.v.pause();
+  });
+  e.seek.addEventListener("input", function(){
+    var dur = e.v.duration || 0;
+    if (!dur) return;
+    e.v.currentTime = (+e.seek.value / 1000) * dur;
+    syncFramePickUI();
+  });
+  ["pointerup", "pointercancel", "change"].forEach(function(ev){
+    e.seek.addEventListener(ev, function(){
+      if (!framePick.dragging) return;
+      framePick.dragging = false;
+      syncFramePickUI();
+    });
+  });
+  e.v.addEventListener("timeupdate", syncFramePickUI);
+  e.v.addEventListener("seeked", syncFramePickUI);
+  e.v.addEventListener("play", syncFramePickUI);
+  e.v.addEventListener("pause", syncFramePickUI);
+  e.v.addEventListener("ended", syncFramePickUI);
+  e.strip.addEventListener("scroll", syncFramePickUI);
 }
 function ensureEdit(){
   if (state.kind === "video" && state.editBase &&
@@ -2073,6 +2332,7 @@ function bindEdit(){
     $("magicToleranceOut").textContent = $("magicTolerance").value;
   });
   /* frame-by-frame navigation */
+  bindFramePicker();
   $("editPrevFrame").addEventListener("click", function(){
     gotoEditFrame(editFrameIndex(video.currentTime || 0) - 1);
   });
