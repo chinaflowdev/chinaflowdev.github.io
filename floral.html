@@ -254,8 +254,8 @@ a{color:var(--pink)}
         <h2>四、调整</h2>
         <p class="hint">格子越小，纹理越细。视频也会更慢。</p>
         <div class="ctl">
-          <label for="cell">纹理大小 <output id="cellOut">16 px</output></label>
-          <input type="range" id="cell" min="8" max="36" step="1" value="16">
+          <label for="cell">纹理大小 <output id="cellOut">11 px</output></label>
+          <input type="range" id="cell" min="8" max="36" step="1" value="11">
         </div>
         <div class="ctl">
           <label for="thresh">铺多满 <output id="threshOut">62%</output></label>
@@ -615,7 +615,9 @@ function grabCutMask(cells, cols, rows, p){
   }
   function nearest(c,cents){
     var bd=1e18;
-    cents.forEach(function(cen){var d=(c.r-cen[0])*(c.r-cen[0])+(c.g-cen[1])*(c.g-cen[1])+(c.b-cen[2])*(c.b-cen[2]);if(d<bd)bd=d;});
+    for(var ci=0;ci<cents.length;ci++){var cen=cents[ci];
+      var dr=c.r-cen[0],dg=c.g-cen[1],db2=c.b-cen[2],d=dr*dr+dg*dg+db2*db2;
+      if(d<bd)bd=d;}
     return Math.sqrt(bd);
   }
   var sure=new Int8Array(n);
@@ -630,11 +632,11 @@ function grabCutMask(cells, cols, rows, p){
       // obvious colour difference from every background cluster: keep outright,
       // thin branches/leaves must not be smoothed away by their neighbours
       if(db>68&&df<db-10){next[i]=1;continue;}
-      var nb=0,cnt=0;
-      [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d){
-        var nx=x+d[0],ny=y+d[1];
-        if(nx>=0&&ny>=0&&nx<cols&&ny<rows&&label[ny*cols+nx]>=0){cnt++;if(label[ny*cols+nx]===1)nb++;}
-      });
+      var nb=0,cnt=0,lv;
+      if(x+1<cols&&(lv=label[i+1])>=0){cnt++;if(lv===1)nb++;}
+      if(x>0&&(lv=label[i-1])>=0){cnt++;if(lv===1)nb++;}
+      if(y+1<rows&&(lv=label[i+cols])>=0){cnt++;if(lv===1)nb++;}
+      if(y>0&&(lv=label[i-cols])>=0){cnt++;if(lv===1)nb++;}
       var smooth=cnt?(nb/cnt-0.5)*16:0; // weak smoothness: strong term erases 1-cell-wide branches
       next[i]=(db+smooth>df)?1:0;
     }
@@ -734,35 +736,57 @@ function render(ctx, W, H, style, p, source, sw, sh, pattern, bgStyle, bgPattern
 
   var filled = 0, i, x, y, idx;
   var mask = new Uint8Array(cols*rows);
+  // Fold a high-resolution mask back onto the texture grid with a very low
+  // foreground threshold: a cell counts as foreground when foreground pixels
+  // cover over 1% of it, i.e. in practice a single surviving sub-pixel.
+  // A thin branch only clips the corner of most cells it crosses; requiring
+  // a majority (or averaging the cell colour first) breaks it into dashes.
+  // The high-res side is fixed (~560px long side) so making the texture
+  // grid denser never coarsens the mask sampling.
+  var sub=Math.max(2,Math.min(8,Math.ceil(560/Math.max(cols,rows))));
+  function foldMask(hiMask){
+    var need=Math.max(1,Math.floor(sub*sub*0.01)); // >1% foreground = foreground
+    for(var fy=0;fy<rows;fy++)for(var fx=0;fx<cols;fx++){
+      var hits=0;
+      for(var sy2=0;sy2<sub&&hits<need;sy2++)for(var sx2=0;sx2<sub;sx2++)
+        if(hiMask[(fy*sub+sy2)*cols*sub+(fx*sub+sx2)]) hits++;
+      mask[fy*cols+fx]=hits>=need?1:0;
+    }
+  }
   var pm = null;
   if (p.personMask){
-    sampleCanvas.width = cols; sampleCanvas.height = rows;
+    sampleCanvas.width = cols*sub; sampleCanvas.height = rows*sub;
     var mc = sampleCanvas.getContext("2d", { willReadFrequently:true });
-    mc.clearRect(0,0,cols,rows);
-    mc.drawImage(p.personMask, 0, 0, cols, rows);
-    try { pm = mc.getImageData(0,0,cols,rows).data; } catch(e){ pm = null; }
+    mc.clearRect(0,0,cols*sub,rows*sub);
+    mc.drawImage(p.personMask, 0, 0, cols*sub, rows*sub);
+    try { pm = mc.getImageData(0,0,cols*sub,rows*sub).data; } catch(e){ pm = null; }
   }
   if (pm){
-    for (i=0;i<cells.length;i++) if (pm[i*4+3] > 90 && pm[i*4] > 90) mask[i]=1;
+    var hiPm=new Uint8Array(cols*sub*rows*sub);
+    for (i=0;i<hiPm.length;i++) if (pm[i*4+3] > 90 && pm[i*4] > 90) hiPm[i]=1;
+    foldMask(hiPm);
   } else if (p.fillMode === "person"){
-    // mask at higher resolution than the texture grid, then fold back:
-    // a 2px branch averaged into a 16px cell disappears, at 4x it survives.
-    // any surviving sub-cell keeps the whole texture cell.
-    var sub=Math.max(1,Math.min(4,Math.floor(320/Math.max(cols,rows))));
-    var hiCells=sub>1?sample(source,sw,sh,cols*sub,rows*sub):null;
+    var hiCells=sample(source,sw,sh,cols*sub,rows*sub);
     if(hiCells){
-      var hiMask=approxPersonMask(hiCells,cols*sub,rows*sub,p);
-      for(y=0;y<rows;y++)for(x=0;x<cols;x++){
-        var hit=0;
-        for(var sy2=0;sy2<sub&&!hit;sy2++)for(var sx2=0;sx2<sub;sx2++)
-          if(hiMask[(y*sub+sy2)*cols*sub+(x*sub+sx2)]){hit=1;break;}
-        mask[y*cols+x]=hit;
-      }
+      foldMask(approxPersonMask(hiCells,cols*sub,rows*sub,p));
     } else {
       mask = approxPersonMask(cells, cols, rows, p);
     }
   } else {
     for (i=0;i<cells.length;i++) if (isFilled(cells[i],p)) mask[i]=1;
+  }
+  if (pm || p.fillMode === "person"){
+    // Bridge one-cell breaks: a gap cell with foreground on both opposite
+    // sides (straight or diagonal) is the branch passing through, fill it.
+    var bridged=new Uint8Array(mask);
+    for(y=1;y<rows-1;y++)for(x=1;x<cols-1;x++){
+      idx=y*cols+x;
+      if(mask[idx]) continue;
+      if((mask[idx-1]&&mask[idx+1])||(mask[idx-cols]&&mask[idx+cols])||
+         (mask[idx-cols-1]&&mask[idx+cols+1])||(mask[idx-cols+1]&&mask[idx+cols-1]))
+        bridged[idx]=1;
+    }
+    mask=bridged;
   }
   if (p.invert) for (i=0;i<mask.length;i++) mask[i]=mask[i]?0:1;
   for (i=0;i<mask.length;i++) if (mask[i]) filled++;
