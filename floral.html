@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light">
 <link rel="icon" href="data:,">
 <title>风格转换器 · Style Converter</title>
-<meta name="description" content="把图片或视频换成花纹、樱花、ASCII 或 Emoji 样式。文件只留在你的浏览器里。">
+<meta name="description" content="把图片或视频换成花纹、樱花、ASCII、Emoji、雪花屏或雪花样式。文件只留在你的浏览器里。">
 <link rel="canonical" href="https://chinaflowdev.github.io/floral.html">
 <meta property="og:title" content="风格转换器 · Style Converter">
 <meta property="og:description" content="图片和视频的风格转换，在浏览器本地完成。">
@@ -277,8 +277,8 @@ a{color:var(--pink)}
       <section class="panel" id="stepStyle">
         <h2>二、选纹理</h2>
         <p class="hint">人物和背景分开选。选了风格，还能只用其中一个图案。</p>
-        <div class="region"><h3>人物</h3><p class="hint">默认真实版，全部图案混排。</p><div class="chips"><button class="chip" type="button" data-region="person" data-style="none" aria-pressed="false">不渲染</button><button class="chip" type="button" data-region="person" data-style="real" aria-pressed="true">真实版</button><button class="chip" type="button" data-region="person" data-style="sakura" aria-pressed="false">樱花版</button><button class="chip" type="button" data-region="person" data-style="ascii" aria-pressed="false">ASCII版</button><button class="chip" type="button" data-region="person" data-style="emoji" aria-pressed="false">Emoji版</button></div><label for="personPattern">图案</label><select id="personPattern"></select></div>
-        <div class="region"><h3>背景</h3><p class="hint">默认纯色底。选原图背景就保留原图，选风格就把背景也铺上纹理。</p><div class="chips"><button class="chip" type="button" data-region="bg" data-style="orig" aria-pressed="false">原图背景</button><button class="chip" type="button" data-region="bg" data-style="paper" aria-pressed="true">纯色底</button><button class="chip" type="button" data-region="bg" data-style="real" aria-pressed="false">真实版</button><button class="chip" type="button" data-region="bg" data-style="sakura" aria-pressed="false">樱花版</button><button class="chip" type="button" data-region="bg" data-style="ascii" aria-pressed="false">ASCII版</button><button class="chip" type="button" data-region="bg" data-style="emoji" aria-pressed="false">Emoji版</button></div><label for="bgPattern">图案</label><select id="bgPattern"></select></div>
+        <div class="region"><h3>人物</h3><p class="hint">默认真实版，全部图案混排。</p><div class="chips"><button class="chip" type="button" data-region="person" data-style="none" aria-pressed="false">不渲染</button><button class="chip" type="button" data-region="person" data-style="real" aria-pressed="true">真实版</button><button class="chip" type="button" data-region="person" data-style="sakura" aria-pressed="false">樱花版</button><button class="chip" type="button" data-region="person" data-style="ascii" aria-pressed="false">ASCII版</button><button class="chip" type="button" data-region="person" data-style="emoji" aria-pressed="false">Emoji版</button><button class="chip" type="button" data-region="person" data-style="snow" aria-pressed="false">雪花屏纹</button><button class="chip" type="button" data-region="person" data-style="flake" aria-pressed="false">❄️纹</button></div><label for="personPattern">图案</label><select id="personPattern"></select></div>
+        <div class="region"><h3>背景</h3><p class="hint">默认纯色底。选原图背景就保留原图，选风格就把背景也铺上纹理。</p><div class="chips"><button class="chip" type="button" data-region="bg" data-style="orig" aria-pressed="false">原图背景</button><button class="chip" type="button" data-region="bg" data-style="paper" aria-pressed="true">纯色底</button><button class="chip" type="button" data-region="bg" data-style="real" aria-pressed="false">真实版</button><button class="chip" type="button" data-region="bg" data-style="sakura" aria-pressed="false">樱花版</button><button class="chip" type="button" data-region="bg" data-style="ascii" aria-pressed="false">ASCII版</button><button class="chip" type="button" data-region="bg" data-style="emoji" aria-pressed="false">Emoji版</button><button class="chip" type="button" data-region="bg" data-style="snow" aria-pressed="false">雪花屏纹</button><button class="chip" type="button" data-region="bg" data-style="flake" aria-pressed="false">❄️纹</button></div><label for="bgPattern">图案</label><select id="bgPattern"></select></div>
       </section>
 
       <section class="panel">
@@ -555,13 +555,15 @@ var state = {
   rendered: false,
   raf: 0
 };
-var STYLE_NAMES = { none:"不渲染", orig:"原图背景", paper:"纯色底", real:"真实版", sakura:"樱花版", ascii:"ASCII 版", emoji:"Emoji 版" };
+var STYLE_NAMES = { none:"不渲染", orig:"原图背景", paper:"纯色底", real:"真实版", sakura:"樱花版", ascii:"ASCII 版", emoji:"Emoji 版", snow:"雪花屏纹", flake:"❄️纹" };
 var PATTERNS = {
   none:[["all","—"]], orig:[["all","—"]], paper:[["all","—"]],
   real:[["all","全部混排"],["sakura","只用樱花"],["peony","只用牡丹"],["wisteria","只用紫藤"],["bud","只用花苞"],["leaf","只用叶子"],["vine","只用藤蔓"]],
   sakura:[["all","全部混排"],["flower","只用樱花"],["leaf","只用叶子"],["vine","只用藤蔓"]],
   ascii:[["all","标准字符 .:-=+*#%@"],["letters","字母"],["stars","星号 *+x"],["dots","圆点"],["hash","井号 #"]],
-  emoji:[["all","全部混排"],["🌸","🌸 樱花"],["🌺","🌺 木槿"],["🌼","🌼 小黄花"],["🪻","🪻 紫藤"],["🍃","🍃 叶子"],["🌿","🌿 枝叶"]]
+  emoji:[["all","全部混排"],["🌸","🌸 樱花"],["🌺","🌺 木槿"],["🌼","🌼 小黄花"],["🪻","🪻 紫藤"],["🍃","🍃 叶子"],["🌿","🌿 枝叶"]],
+  snow:[["all","全部混排"],["fine","只用细噪点"],["coarse","只用粗噪点"],["scan","只用扫描线"],["invert","只用反相噪点"]],
+  flake:[["all","全部混排"],["❄️","只用 ❄️"],["❅","只用 ❅"],["❆","只用 ❆"],["✻","只用 ✻"]]
 };
 var ASCII_SETS = { all:" .:-=+*#%@", letters:" .:-=+oOQ#@", stars:" .·+xX*", dots:" .·•●", hash:" .:#" };
 
@@ -1001,7 +1003,9 @@ function render(ctx, W, H, style, p, source, sw, sh, pattern, bgStyle, bgPattern
       real:  [232,236,214],   // pale sage-ivory under real sprites
       sakura:[246,219,227],   // pale sakura pink
       ascii: [247,241,227],   // warm paper
-      emoji: [250,242,226]    // warm cream
+      emoji: [250,242,226],   // warm cream
+      snow:  [24,24,24],      // TV static black
+      flake: [226,238,248]    // pale ice blue
     };
     var bp = basePalettes[st] || [250,246,239];
     for(y=0;y<rows;y++)for(x=0;x<cols;x++){ idx=y*cols+x; if(!rmask[idx])continue;
@@ -1028,6 +1032,43 @@ function render(ctx, W, H, style, p, source, sw, sh, pattern, bgStyle, bgPattern
       ctx.font=Math.max(8,cw*1.25)+"px 'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif";
       for(y=0;y<rows;y++)for(x=0;x<cols;x++){ idx=y*cols+x; if(!rmask[idx])continue;
         ctx.fillText(pat&&pat!=="all"?pat:pickEmoji(cells[idx]),(x+0.5)*cw,(y+0.54)*ch);
+      } return;
+    }
+    if (st === "snow"){
+      // Black-and-white TV static. Noise re-rolls ~12x/sec so video
+      // flickers like a dead channel; density follows source luminance
+      // so the silhouette stays readable under the static.
+      var tick = Math.floor((window.performance?performance.now():Date.now())/80);
+      for(y=0;y<rows;y++)for(x=0;x<cols;x++){ idx=y*cols+x; if(!rmask[idx])continue;
+        var mode = pat&&pat!=="all" ? pat : ["fine","coarse","scan"][Math.floor(hash(x,y,61)*3)%3];
+        var subN = mode==="coarse" ? 2 : 4;
+        var sw2 = cw/subN, sh2 = ch/subN;
+        for(var sy3=0;sy3<subN;sy3++)for(var sx3=0;sx3<subN;sx3++){
+          var n = hash(x*subN+sx3, y*subN+sy3, 62+tick%997);
+          var on = mode==="scan" ? (sy3%2===0 && n < 0.35+cells[idx].lum*0.6)
+                                 : n < 0.18+cells[idx].lum*0.72;
+          if(mode==="invert") on=!on;
+          var v = on ? 235 : 18;
+          if(mode==="scan" && sy3%2===1) v = 40;
+          ctx.fillStyle = rgb(v,v,v);
+          ctx.fillRect(x*cw+sx3*sw2-0.4, y*ch+sy3*sh2-0.4, sw2+0.8, sh2+0.8);
+        }
+      } return;
+    }
+    if (st === "flake"){
+      ctx.textAlign="center"; ctx.textBaseline="middle";
+      var glyphs = ["❄️","❅","❆","✻"];
+      for(y=0;y<rows;y++)for(x=0;x<cols;x++){ idx=y*cols+x; if(!rmask[idx])continue;
+        var g2 = pat&&pat!=="all" ? pat : glyphs[Math.floor(hash(x,y,71)*glyphs.length)%glyphs.length];
+        var sz = Math.max(8, cw*(0.85+hash(x,y,72)*0.6)*(0.75+cells[idx].lum*0.45));
+        ctx.save();
+        ctx.translate((x+0.5)*cw+(hash(x,y,73)-0.5)*cw*0.35,(y+0.54)*ch+(hash(x,y,74)-0.5)*ch*0.35);
+        ctx.rotate((hash(x,y,75)-0.5)*0.9);
+        ctx.font = sz+"px 'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif";
+        // icy tint follows source shade; ❄️ keeps its own colour where supported
+        ctx.fillStyle = rgb(90+cells[idx].lum*60, 140+cells[idx].lum*60, 200);
+        ctx.fillText(g2,0,0);
+        ctx.restore();
       } return;
     }
     var real = st==="real";
