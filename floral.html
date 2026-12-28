@@ -243,6 +243,9 @@ a{color:var(--pink)}
 .thumb.active{border-color:var(--pink);box-shadow:0 0 0 1px var(--pink)}
 .thumb-playhead{position:absolute;top:0;bottom:8px;width:2px;background:var(--pink);pointer-events:none;opacity:0}
 .frame-pick-actions{display:flex;gap:10px;margin-top:16px}
+.fix-canvas{width:100%;height:auto;display:block;border-radius:4px;border:1px solid var(--line);background:#f4eee1;touch-action:none;cursor:crosshair}
+.fix-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;margin-top:8px}
+@media (max-width:640px){.fix-grid{grid-template-columns:1fr}}
 .frame-pick-actions .btn{flex:1}
 @media (max-width:640px){.frame-pick-dialog{padding:18px}.thumb canvas,.thumb img{width:84px}.frame-pick-time{display:none}}
 
@@ -355,7 +358,7 @@ a{color:var(--pink)}
         </div>
         <div class="ctl">
           <label>自动识别抠图（视频，可选）</label>
-          <p class="note" style="margin:0 0 10px">可选步骤，不点按钮不会跑，也不会自动应用到其他帧。先在一帧把人物抠好，再点它：从这一帧出发向前、向后逐帧跟踪抠出人物。WebGPU 可用时用模型逐帧识别，没有就用算法跟踪（颜色模型加上一帧位置）。你手动改过的帧不会被覆盖，还会当锚点校正跟踪。</p>
+          <p class="note" style="margin:0 0 10px">可选步骤，不点按钮不会跑，也不会自动应用到其他帧。先在一帧把人物抠好，再点它，跑三轮：第一轮粗抠逐帧跟踪，第二轮拿上一轮掩码校正颜色模型和位置，第三轮专修面积或位置跳变的帧。WebGPU 可用时第一轮用模型逐帧识别，没有就用算法跟踪。你手动改过的帧不会被覆盖，还会当锚点校正跟踪。</p>
           <div class="row">
             <button class="btn pink" id="autoTrackBtn" type="button">自动识别抠图</button>
             <button class="btn ghost" id="autoTrackStopBtn" type="button" disabled>停止</button>
@@ -367,8 +370,8 @@ a{color:var(--pink)}
           <ol class="review-steps">
             <li>点「开始检查」，播放看粉色掩码贴不贴人物。</li>
             <li>哪帧抠错了，暂停点「标记问题帧」。面积或位置跳变的帧会先自动标成疑似。</li>
-            <li>点下面的问题帧，跳到那帧用画笔、魔法选区修好。</li>
-            <li>修完点「重新跟踪该段」，从修好的帧重新抠前后一段。</li>
+            <li>点下面的问题帧，弹窗里用画笔、魔法选区、膨胀收缩、羽化、容差修好，保存回掩码。</li>
+            <li>修完点「用修好的帧优化自动识别」，修好的帧当锚点，前后段重新跑三轮。</li>
             <li>没问题了，去页面最后点「渲染」，再导出。</li>
           </ol>
           <div class="row">
@@ -389,7 +392,8 @@ a{color:var(--pink)}
           </div>
           <div class="mark-list" id="reviewMarkList"></div>
           <div class="row" style="margin-top:10px">
-            <button class="btn pink" id="reviewRetrackBtn" type="button">重新跟踪该段</button>
+            <button class="btn pink" id="reviewOptimizeBtn" type="button">用修好的帧优化自动识别</button>
+            <button class="btn" id="reviewRetrackBtn" type="button">重新跟踪该段</button>
             <button class="btn ghost" id="reviewClearMarksBtn" type="button">清空标记</button>
           </div>
           <p class="cut-status" id="reviewStatus" aria-live="polite">可选步骤。点「开始检查」才进入检查，不点不跑。</p>
@@ -518,6 +522,40 @@ a{color:var(--pink)}
   </div>
 </div>
 <video id="frameThumbVideo" playsinline muted preload="auto" style="display:none"></video>
+
+<div class="frame-pick-backdrop" id="problemFixBackdrop" role="dialog" aria-modal="true" aria-labelledby="problemFixTitle">
+  <div class="frame-pick-dialog">
+    <div class="frame-pick-head">
+      <h2 id="problemFixTitle">修问题帧</h2>
+      <button class="btn ghost" id="problemFixClose" type="button" aria-label="关闭">✕</button>
+    </div>
+    <p class="hint" id="problemFixHint">粉色是人物范围。画笔增删，魔法选区涂种子自动补扣同色区域，魔法擦拭自动擦掉。保存后这一帧变成锚点。</p>
+    <canvas class="fix-canvas" id="problemFixCanvas" width="640" height="420"></canvas>
+    <div class="row brush-row" style="margin-top:12px">
+      <button class="btn" id="fixBrushAdd" type="button" aria-pressed="true">画笔加</button>
+      <button class="btn" id="fixBrushErase" type="button" aria-pressed="false">擦除</button>
+      <button class="btn" id="fixBrushMagicAdd" type="button" aria-pressed="false">魔法选区</button>
+      <button class="btn" id="fixBrushMagicErase" type="button" aria-pressed="false">魔法擦拭</button>
+    </div>
+    <div class="fix-grid">
+      <div class="ctl"><label for="fixBrushSize">笔刷大小 <output id="fixBrushSizeOut">36 px</output></label><input type="range" id="fixBrushSize" min="6" max="120" step="2" value="36"></div>
+      <div class="ctl"><label for="fixMagicTolerance">魔法容差 <output id="fixMagicToleranceOut">38</output></label><input type="range" id="fixMagicTolerance" min="5" max="90" step="1" value="38"></div>
+      <div class="ctl"><label for="fixTolerance">容差 <output id="fixToleranceOut">50</output></label><input type="range" id="fixTolerance" min="0" max="100" step="1" value="50"><p class="note">动它用算法抠图重算这一帧，画笔涂抹保留。</p></div>
+      <div class="ctl"><label for="fixExpand">膨胀 / 收缩 <output id="fixExpandOut">0</output></label><input type="range" id="fixExpand" min="-5" max="5" step="1" value="0"></div>
+      <div class="ctl"><label for="fixFeather">羽化 <output id="fixFeatherOut">0 px</output></label><input type="range" id="fixFeather" min="0" max="8" step="1" value="0"></div>
+    </div>
+    <p class="cut-status" id="problemFixStatus" aria-live="polite"></p>
+    <div class="frame-pick-actions">
+      <button class="btn" id="problemFixUndo" type="button">撤回上一步</button>
+      <button class="btn" id="problemFixNext" type="button">保存并修下一问题帧</button>
+    </div>
+    <div class="frame-pick-actions">
+      <button class="btn ghost" id="problemFixCancel" type="button">取消</button>
+      <button class="btn" id="problemFixSave" type="button">保存回掩码</button>
+      <button class="btn pink" id="problemFixOptimize" type="button">保存并优化自动识别</button>
+    </div>
+  </div>
+</div>
 
 <video id="srcVideo" playsinline muted loop style="display:none"></video>
 
@@ -2750,8 +2788,22 @@ async function runAutoTrack(opts){
   setEditStatus(useModel
     ? "WebGPU 模型逐帧识别中，从第 " + (seedIdx + 1) + " 帧向前后走…"
     : "算法跟踪中：颜色模型加上一帧位置，从第 " + (seedIdx + 1) + " 帧向前后逐帧抠…");
-  var tracked = [], done = 0, corrected = 0;
+  var tracked = [], done = 0, corrected = 0, refined = 0, jumpFixed = 0;
   var seedCells = null;
+  var results = {}; // gt -> {t, arr, anchor}
+  results[seedT.toFixed(3)] = { t:seedT, arr:seedMask, anchor:true };
+  function areaOf(a){ var n = 0; for (var i = 0; i < a.length; i++) n += a[i]; return n; }
+  function progress(phase, cur, tot, gt){
+    var frac = phase === 1 ? cur / Math.max(1, tot) * 0.55
+      : phase === 2 ? 0.55 + cur / Math.max(1, tot) * 0.35
+      : 0.9 + cur / Math.max(1, tot) * 0.1;
+    $("trackProgressBar").style.width = Math.round(frac * 100) + "%";
+    setEditStatus("第 " + phase + "/3 轮" + (phase === 1 ? "粗抠" : phase === 2 ? "校正颜色模型和位置" : "修跳变帧") +
+      "：" + cur + " / " + tot + " 帧" + (gt != null ? "（" + gt.toFixed(1) + " 秒）" : "") +
+      (corrected ? "，算法修正 " + corrected + " 帧" : "") +
+      (refined ? "，第二轮校正 " + refined + " 帧" : "") +
+      (jumpFixed ? "，修好跳变 " + jumpFixed + " 帧" : "") + "…");
+  }
   async function walk(times){
     var prev = seedMask;
     var model = seedCells ? trackModelFrom(seedCells, w, h, seedMask) : null;
@@ -2769,16 +2821,14 @@ async function runAutoTrack(opts){
         maskArr = maskArrayFromCanvas(anchor.canvas, w, h);
         var anchorCells = sample(state.source, state.sw, state.sh, w, h);
         if (anchorCells) model = trackModelFrom(anchorCells, w, h, maskArr);
+        results[gt.toFixed(3)] = { t:gt, arr:maskArr, anchor:true };
       } else {
         if (useModel){
           try {
             var modelMask = await segmentCanvas(frameCanvas(state.sw, state.sh));
             if (modelMask){
               var cand = maskArrayFromCanvas(modelMask, w, h);
-              var area = 0; cand.forEach(function(v){ area += v; });
-              // model mask must stay continuous with the previous frame,
-              // otherwise the algorithm tracker corrects this frame
-              if (area > 0 && maskIoU(cand, prev) > 0.12) maskArr = cand;
+              if (areaOf(cand) > 0 && maskIoU(cand, prev) > 0.12) maskArr = cand;
               else corrected++;
             } else corrected++;
           } catch(e){ corrected++; }
@@ -2787,20 +2837,106 @@ async function runAutoTrack(opts){
           var cells = sample(state.source, state.sw, state.sh, w, h);
           maskArr = cells ? trackMaskStep(cells, w, h, prev, model) : prev;
         } else if (useModel){
-          // keep the colour model fresh so a later corrected frame
-          // still tracks from current colours
           var mcells = sample(state.source, state.sw, state.sh, w, h);
           if (mcells) model = trackModelFrom(mcells, w, h, maskArr);
         }
-        var base = canvasFromMaskArray(maskArr, w, h);
-        tracked.push({ t: gt, canvas: morphMask(base, expand, feather),
-                       span: step / 2 + 0.06, label: modeLabel });
+        results[gt.toFixed(3)] = { t:gt, arr:maskArr, anchor:false };
       }
       prev = maskArr;
       done++;
-      $("trackProgressBar").style.width = Math.round(done / Math.max(1, total) * 100) + "%";
-      setEditStatus((useModel ? "WebGPU 逐帧识别" : "算法逐帧跟踪") + "：" + done + " / " + total +
-        " 帧（" + gt.toFixed(1) + " 秒）" + (corrected ? "，算法修正 " + corrected + " 帧" : "") + "…");
+      progress(1, done, total, gt);
+      await new Promise(function(r){ setTimeout(r, 0); });
+    }
+  }
+  // Round 2: re-walk in time order both ways from the seed, colour model
+  // and position prior rebuilt from the previous frame's round-1/2 mask.
+  // A refined mask is accepted only if it stays close to round 1, so a
+  // bad correction cannot replace a good coarse mask.
+  async function refineRound(){
+    var seqs = [forward, backward];
+    var tot2 = forward.length + backward.length, cur = 0;
+    for (var si = 0; si < seqs.length; si++){
+      var prev = seedMask;
+      var model = seedCells ? trackModelFrom(seedCells, w, h, seedMask) : null;
+      for (var i = 0; i < seqs[si].length; i++){
+        if (autoTrack.cancel) return;
+        var gt = seqs[si][i], key = gt.toFixed(3), entry = results[key];
+        cur++;
+        if (!entry){ progress(2, cur, tot2, gt); continue; }
+        await seekTo(gt); updateTime();
+        var cells = sample(state.source, state.sw, state.sh, w, h);
+        if (entry.anchor){
+          if (cells) model = trackModelFrom(cells, w, h, entry.arr);
+          prev = entry.arr;
+        } else if (cells && model){
+          var cand2 = trackMaskStep(cells, w, h, prev, model);
+          var aOld = areaOf(entry.arr), aNew = areaOf(cand2);
+          var iou = maskIoU(cand2, entry.arr);
+          if (aNew > 0 && iou > 0.35 && (!aOld || (aNew > aOld * 0.5 && aNew < aOld * 2))){
+            if (iou < 0.995) refined++;
+            entry.arr = cand2;
+          } else {
+            // keep round-1 mask, but refresh the model from it so the
+            // next frame still tracks from current colours/position
+            model = trackModelFrom(cells, w, h, entry.arr) || model;
+          }
+          prev = entry.arr;
+        } else prev = entry.arr;
+        progress(2, cur, tot2, gt);
+        await new Promise(function(r){ setTimeout(r, 0); });
+      }
+    }
+  }
+  // Round 3: find jump frames (area/position versus neighbours) and
+  // re-track each from the nearest good neighbour on either side,
+  // keeping whichever candidate fits its neighbours best.
+  async function jumpRound(){
+    var times = Object.keys(results).map(function(k){ return results[k]; })
+      .sort(function(a, b){ return a.t - b.t; });
+    if (times.length < 3){ progress(3, 1, 1, null); return; }
+    var jumps = [];
+    for (var i = 0; i < times.length; i++){
+      var e = times[i];
+      if (e.anchor) continue;
+      var pa = i > 0 ? areaOf(times[i-1].arr) : 0;
+      var na = i < times.length - 1 ? areaOf(times[i+1].arr) : 0;
+      var ref = pa && na ? (pa + na) / 2 : (pa || na);
+      var area = areaOf(e.arr), reason = "";
+      if (ref && area === 0) reason = "empty";
+      else if (ref && (area > ref * 1.55 || area < ref * 0.55)) reason = "area";
+      else if (i > 0 && pa && area && maskIoU(e.arr, times[i-1].arr) < 0.32 &&
+               !(i < times.length - 1 && na && maskIoU(e.arr, times[i+1].arr) > 0.5)) reason = "pos";
+      if (reason) jumps.push(i);
+    }
+    if (!jumps.length){ progress(3, 1, 1, null); return; }
+    for (var ji = 0; ji < jumps.length; ji++){
+      if (autoTrack.cancel) return;
+      var idx = jumps[ji], entry = times[idx];
+      await seekTo(entry.t); updateTime();
+      var cells = sample(state.source, state.sw, state.sh, w, h);
+      if (!cells){ progress(3, ji + 1, jumps.length, entry.t); continue; }
+      var neighbours = [];
+      if (idx > 0) neighbours.push(times[idx-1]);
+      if (idx < times.length - 1) neighbours.push(times[idx+1]);
+      function score(arr){
+        var sc = 0;
+        neighbours.forEach(function(nb){ sc += maskIoU(arr, nb.arr); });
+        return sc / Math.max(1, neighbours.length);
+      }
+      var best = entry.arr, bestScore = score(entry.arr);
+      for (var ni = 0; ni < neighbours.length; ni++){
+        var nb = neighbours[ni];
+        await seekTo(nb.t); updateTime();
+        var nbCells = sample(state.source, state.sw, state.sh, w, h);
+        var model = nbCells ? trackModelFrom(nbCells, w, h, nb.arr) : null;
+        await seekTo(entry.t); updateTime();
+        if (!model) continue;
+        var cand3 = trackMaskStep(cells, w, h, nb.arr, model);
+        var sc3 = score(cand3);
+        if (areaOf(cand3) > 0 && sc3 > bestScore + 0.03){ best = cand3; bestScore = sc3; }
+      }
+      if (best !== entry.arr){ entry.arr = best; jumpFixed++; }
+      progress(3, ji + 1, jumps.length, entry.t);
       await new Promise(function(r){ setTimeout(r, 0); });
     }
   }
@@ -2809,6 +2945,16 @@ async function runAutoTrack(opts){
     seedCells = sample(state.source, state.sw, state.sh, w, h);
     await walk(forward);
     if (!autoTrack.cancel) await walk(backward);
+    if (!autoTrack.cancel) await refineRound();
+    if (!autoTrack.cancel) await jumpRound();
+    Object.keys(results).forEach(function(k){
+      var e = results[k];
+      if (e.anchor || Math.abs(e.t - seedT) < 0.01) return;
+      if (e.t < rangeFrom - step * 0.6 || e.t > rangeTo + step * 0.6) return;
+      tracked.push({ t:e.t, canvas:morphMask(canvasFromMaskArray(e.arr, w, h), expand, feather),
+                     span:step / 2 + 0.06, label:modeLabel + "·三轮" });
+    });
+    tracked.sort(function(a, b){ return a.t - b.t; });
   } finally {
     // keep manual edits; replace sampled masks only inside the tracked
     // range, so re-tracking one segment leaves the rest untouched
@@ -2827,7 +2973,7 @@ async function runAutoTrack(opts){
     markDirty("自动识别抠图" + (autoTrack.cancel ? "已停止，已抠的帧保留" : "完成") + "。点预览区的「渲染」看效果。");
     setEditStatus(autoTrack.cancel
       ? "已停止。抠好的 " + tracked.length + " 帧保留，手动改过的帧没动。点「渲染」看效果。"
-      : "自动识别完成：" + tracked.length + " 帧" + (useModel ? "（WebGPU 模型" + (corrected ? "，算法修正 " + corrected + " 帧" : "") + "）" : "（算法跟踪）") +
+      : "自动识别完成（三轮）：" + tracked.length + " 帧" + (useModel ? "（WebGPU 模型" + (corrected ? "，算法修正 " + corrected + " 帧" : "") + "）" : "（算法跟踪）") + "，第二轮校正 " + refined + " 帧，第三轮修好跳变 " + jumpFixed + " 帧" +
         "。想检查就点下面「开始检查」（可选），不检查直接去渲染。");
     if (!autoTrack.cancel && tracked.length){
       if (isSegment){
@@ -2882,8 +3028,8 @@ function renderMarkList(){
     b.textContent = (m.auto ? "疑似 " : "问题 ") + m.t.toFixed(1) + "s";
     chip.appendChild(b);
     if (m.reason) chip.appendChild(document.createTextNode(m.reason));
-    chip.title = "点这里跳到这一帧手动修";
-    chip.addEventListener("click", function(){ jumpToProblemFrame(m); });
+    chip.title = "点这里弹窗修这一帧";
+    chip.addEventListener("click", function(){ openProblemFix(m); });
     var x = document.createElement("button");
     x.type = "button"; x.className = "x"; x.textContent = "✕";
     x.setAttribute("aria-label", "去掉这个标记");
@@ -3039,6 +3185,215 @@ async function retrackSegment(){
     (editFrameIndex(seedT) + 1) + " 帧出发…");
   await runAutoTrack({ from:from, to:to });
 }
+
+/* ---------- problem-frame fix modal + anchor optimisation ---------- */
+var problemFix = { mark:null, painting:false };
+function setFixStatus(msg, err){
+  var el = $("problemFixStatus"); if (!el) return;
+  el.textContent = msg || ""; el.className = "cut-status" + (err ? " err" : "");
+}
+function syncFixSliders(){
+  $("fixBrushSize").value = $("brushSize").value;
+  $("fixBrushSizeOut").textContent = $("brushSize").value + " px";
+  $("fixMagicTolerance").value = $("magicTolerance").value;
+  $("fixMagicToleranceOut").textContent = $("magicTolerance").value;
+  $("fixTolerance").value = $("tolerance").value;
+  $("fixToleranceOut").textContent = $("tolerance").value;
+  $("fixExpand").value = $("expand").value;
+  $("fixExpandOut").textContent = $("expand").value;
+  $("fixFeather").value = $("feather").value;
+  $("fixFeatherOut").textContent = $("feather").value + " px";
+  var modes = { fixBrushAdd:"add", fixBrushErase:"erase",
+                fixBrushMagicAdd:"magicAdd", fixBrushMagicErase:"magicErase" };
+  Object.keys(modes).forEach(function(id){
+    $(id).setAttribute("aria-pressed", modes[id] === state.brushMode ? "true" : "false");
+  });
+}
+function drawFixCanvas(){
+  var c = $("problemFixCanvas");
+  if (!c || !state.source) return;
+  var maxW = 820, scale = Math.min(1, maxW / state.sw);
+  c.width = Math.round(state.sw * scale); c.height = Math.round(state.sh * scale);
+  var ctx = c.getContext("2d");
+  ctx.drawImage(state.source, 0, 0, state.sw, state.sh, 0, 0, c.width, c.height);
+  if (state.editBase){
+    var shown = morphMask(state.editBase, +$("expand").value, +$("feather").value);
+    var tint = document.createElement("canvas");
+    tint.width = c.width; tint.height = c.height;
+    var tc = tint.getContext("2d");
+    tc.drawImage(shown, 0, 0, c.width, c.height);
+    tc.globalCompositeOperation = "source-in";
+    tc.fillStyle = "rgba(198,93,123,0.5)"; tc.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(tint, 0, 0);
+  }
+  if (state.magicSeed && state.magicSeed.length && state.editBase){
+    var sx = c.width / state.editBase.width, sy = c.height / state.editBase.height;
+    ctx.strokeStyle = state.brushMode === "magicErase" ? "#fff" : "#c65d7b";
+    ctx.lineWidth = Math.max(2, +$("brushSize").value * sx / 3);
+    ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.beginPath();
+    state.magicSeed.forEach(function(pt, i){
+      if (i === 0) ctx.moveTo(pt.x * sx, pt.y * sy); else ctx.lineTo(pt.x * sx, pt.y * sy);
+    });
+    ctx.stroke();
+  }
+}
+async function openProblemFix(m){
+  if (!video.paused) video.pause();
+  cancelAnimationFrame(review.raf);
+  problemFix.mark = m;
+  await gotoEditFrame(m.idx);
+  if (!ensureEdit()) return;
+  $("problemFixTitle").textContent = "修问题帧 · " + m.t.toFixed(2) + " 秒" +
+    (m.reason ? "（" + m.reason + "）" : "");
+  syncFixSliders();
+  $("problemFixBackdrop").classList.add("on");
+  drawFixCanvas();
+  setFixStatus("粉色是人物范围。修好点「保存回掩码」，这一帧变成锚点；点「保存并优化自动识别」会拿修好的帧当前后段的锚点再跑三轮。");
+}
+function closeProblemFix(){ $("problemFixBackdrop").classList.remove("on"); }
+function saveProblemFix(){
+  if (!state.editBase) return false;
+  commitEdit(); saveEditSession(); syncEditFrameUI();
+  if (problemFix.mark){
+    delete review.marks[problemFix.mark.idx];
+    renderMarkList();
+  }
+  drawEditCanvas();
+  if (review.on) drawReviewFrame();
+  markDirty("问题帧已保存回掩码。点「用修好的帧优化自动识别」可拿它当锚点再跑三轮，或直接渲染。");
+  return true;
+}
+async function optimizeFromAnchors(){
+  if (state.kind !== "video" || !video.duration){
+    setReviewStatus("先放入视频。", true); return;
+  }
+  if (!ensureEdit()) return;
+  // only commit the current frame if the user actually edited it,
+  // otherwise an untouched auto mask would become a false anchor
+  if (state.editSessions[editFrameIndex(state.editTime)]){
+    saveEditSession(); commitEdit(); saveEditSession();
+  }
+  var edited = state.videoMasks.filter(function(m){ return m.edited; })
+    .sort(function(a, b){ return a.t - b.t; });
+  if (!edited.length){
+    setReviewStatus("还没有修好的帧。先点一个问题帧标记，弹窗里修好保存，再点优化。", true);
+    return;
+  }
+  // seed from the edited anchor nearest the current frame; every other
+  // edited frame stays an anchor the three rounds re-seed from
+  var cur = state.editTime, seed = edited[0];
+  edited.forEach(function(m){
+    if (Math.abs(m.t - cur) < Math.abs(seed.t - cur)) seed = m;
+  });
+  await gotoEditFrame(editFrameIndex(seed.t));
+  setReviewStatus("拿 " + edited.length + " 个修好的帧当锚点，重新跑三轮自动识别…");
+  await runAutoTrack({ optimize:true });
+}
+function bindProblemFix(){
+  var c = $("problemFixCanvas");
+  function fixPoint(e){
+    var rect = c.getBoundingClientRect();
+    return { x:(e.clientX - rect.left) / rect.width * state.editBase.width,
+             y:(e.clientY - rect.top) / rect.height * state.editBase.height,
+             scale:state.editBase.width / rect.width };
+  }
+  c.addEventListener("pointerdown", function(e){
+    if (!state.editBase && !ensureEdit()) return;
+    problemFix.painting = true; lastPt = null;
+    try { c.setPointerCapture(e.pointerId); } catch(err){}
+    if (state.brushMode === "magicAdd" || state.brushMode === "magicErase"){
+      state.magicSeed = [fixPoint(e)]; drawFixCanvas();
+    } else { pushUndo(); paintAt(fixPoint(e)); drawFixCanvas(); }
+    e.preventDefault();
+  });
+  c.addEventListener("pointermove", function(e){
+    if (!problemFix.painting) return;
+    if (state.magicSeed){
+      var pt = fixPoint(e), last = state.magicSeed[state.magicSeed.length - 1];
+      if (Math.hypot(pt.x - last.x, pt.y - last.y) > 2){ state.magicSeed.push(pt); drawFixCanvas(); }
+    } else { paintAt(fixPoint(e)); drawFixCanvas(); }
+  });
+  ["pointerup", "pointercancel"].forEach(function(ev){
+    c.addEventListener(ev, function(){
+      if (!problemFix.painting) return;
+      problemFix.painting = false; lastPt = null;
+      if (state.magicSeed){
+        var seed = state.magicSeed; state.magicSeed = null;
+        applyMagic(seed, state.brushMode === "magicAdd");
+      } else { commitEdit(); saveEditSession(); }
+      drawFixCanvas();
+      setFixStatus("已改这一帧。保存回掩码后它就是锚点。");
+    });
+  });
+  var modes = { fixBrushAdd:"add", fixBrushErase:"erase",
+                fixBrushMagicAdd:"magicAdd", fixBrushMagicErase:"magicErase" };
+  Object.keys(modes).forEach(function(id){
+    $(id).addEventListener("click", function(){
+      state.brushMode = modes[id]; syncFixSliders();
+      var main = { add:"brushAdd", erase:"brushErase",
+                   magicAdd:"brushMagicAdd", magicErase:"brushMagicErase" }[modes[id]];
+      Object.keys({brushAdd:1,brushErase:1,brushMagicAdd:1,brushMagicErase:1}).forEach(function(k){
+        $(k).setAttribute("aria-pressed", k === main ? "true" : "false");
+      });
+    });
+  });
+  $("fixBrushSize").addEventListener("input", function(){
+    $("brushSize").value = $("fixBrushSize").value;
+    $("brushSizeOut").textContent = $("fixBrushSize").value + " px";
+    $("fixBrushSizeOut").textContent = $("fixBrushSize").value + " px";
+  });
+  $("fixMagicTolerance").addEventListener("input", function(){
+    $("magicTolerance").value = $("fixMagicTolerance").value;
+    $("magicToleranceOut").textContent = $("fixMagicTolerance").value;
+    $("fixMagicToleranceOut").textContent = $("fixMagicTolerance").value;
+  });
+  var tolTimer = 0;
+  $("fixTolerance").addEventListener("input", function(){
+    $("fixToleranceOut").textContent = $("fixTolerance").value;
+    clearTimeout(tolTimer);
+    tolTimer = setTimeout(function(){
+      $("tolerance").value = $("fixTolerance").value;
+      $("tolerance").dispatchEvent(new Event("input"));
+      setTimeout(drawFixCanvas, 420);
+    }, 250);
+  });
+  [["fixExpand","expand"],["fixFeather","feather"]].forEach(function(pair){
+    $(pair[0]).addEventListener("input", function(){
+      $(pair[1]).value = $(pair[0]).value;
+      $(pair[1] + "Out").textContent = $(pair[0]).value + (pair[1] === "feather" ? " px" : "");
+      $(pair[0] + "Out").textContent = $(pair[0]).value + (pair[1] === "feather" ? " px" : "");
+      if (ensureEdit()){ commitEdit(); saveEditSession(); drawFixCanvas(); }
+    });
+  });
+  $("problemFixUndo").addEventListener("click", function(){
+    undoEdit(); syncFixSliders(); drawFixCanvas();
+  });
+  $("problemFixCancel").addEventListener("click", closeProblemFix);
+  $("problemFixClose").addEventListener("click", closeProblemFix);
+  $("problemFixSave").addEventListener("click", function(){
+    if (saveProblemFix()){
+      closeProblemFix();
+      setReviewStatus("问题帧已保存，标记去掉。还有问题帧就点标记继续修；修完点「用修好的帧优化自动识别」。");
+    }
+  });
+  $("problemFixNext").addEventListener("click", async function(){
+    if (!saveProblemFix()) return;
+    var next = sortedMarks()[0];
+    if (next) await openProblemFix(next);
+    else {
+      closeProblemFix();
+      setReviewStatus("问题帧都修完了。点「用修好的帧优化自动识别」拿修好的帧当锚点再跑三轮，或直接渲染。");
+    }
+  });
+  $("problemFixOptimize").addEventListener("click", async function(){
+    if (!saveProblemFix()) return;
+    closeProblemFix();
+    await optimizeFromAnchors();
+  });
+  $("problemFixBackdrop").addEventListener("click", function(e){
+    if (e.target === $("problemFixBackdrop")) closeProblemFix();
+  });
+}
 function bindReview(){
   $("reviewToggleBtn").addEventListener("click", function(){
     if (review.on) exitReview(); else enterReview();
@@ -3094,6 +3449,8 @@ function bindReview(){
     setReviewStatus("标记清空。没问题就去页面最后渲染导出。");
   });
   $("reviewRetrackBtn").addEventListener("click", retrackSegment);
+  $("reviewOptimizeBtn").addEventListener("click", optimizeFromAnchors);
+  bindProblemFix();
   video.addEventListener("seeked", function(){ if (review.on) drawReviewFrame(); });
 }
 async function applyEditToRange(){
