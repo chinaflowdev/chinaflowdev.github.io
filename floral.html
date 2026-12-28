@@ -299,8 +299,20 @@ a{color:var(--pink)}
           <label for="feather">羽化 <output id="featherOut">0 px</output></label>
           <input type="range" id="feather" min="0" max="8" step="1" value="0">
         </div>
+        <div class="ctl">
+          <label for="editApplyRange">应用范围（视频）</label>
+          <select id="editApplyRange">
+            <option value="0" selected>只当前帧（默认）</option>
+            <option value="1">前后各 1 帧</option>
+            <option value="3">前后各 3 帧</option>
+            <option value="5">前后各 5 帧</option>
+            <option value="15">前后各 15 帧（约 0.5 秒）</option>
+            <option value="30">前后各 30 帧（约 1 秒）</option>
+          </select>
+          <p class="note">默认只改当前帧。选了相邻帧，才把这次调整套到当前帧前后那几帧，其他帧不动。</p>
+        </div>
         <div class="row">
-          <button class="btn" id="editApplyAllBtn" type="button">应用到全部帧（视频）</button>
+          <button class="btn" id="editApplyRangeBtn" type="button">应用到所选范围</button>
           <button class="btn ghost" id="editResetBtn" type="button">清除调整</button>
         </div>
         <p class="cut-status" id="editStatus" aria-live="polite">还没调整。点「载入当前帧」或直接在图上涂抹。</p>
@@ -2116,48 +2128,81 @@ function bindEdit(){
     commitEdit(); saveEditSession();
     setEditStatus("调整已清除，回到载入时的掩码。撤回上一步能恢复。");
   });
-  $("editApplyAllBtn").addEventListener("click", applyEditToAll);
+  $("editApplyRangeBtn").addEventListener("click", applyEditToRange);
 }
-async function applyEditToAll(){
-  if (state.kind !== "video"){ setEditStatus("图片不用应用到全部帧，改完点「渲染」就行。"); return; }
+async function applyEditToRange(){
+  if (state.kind !== "video"){ setEditStatus("图片不用选应用范围，改完点「渲染」就行。"); return; }
   if (!ensureEdit()) return;
-  var dur = video.duration || 0;
-  var step = Math.max(0.5, dur / 90);
-  var times = [];
-  for (var t = 0; t < dur; t += step) times.push(t);
-  if (!times.length) times = [0];
+  saveEditSession();
+  var range = +$("editApplyRange").value || 0;
+  var center = editFrameIndex(state.editTime);
+  commitEdit(); saveEditSession();
+  if (!range){
+    setEditStatus("只应用到当前帧（第 " + (center + 1) + " 帧），其他帧没动。点「渲染」看效果。");
+    syncEditFrameUI();
+    return;
+  }
+  var total = editFrameCount();
+  var lo = Math.max(0, center - range), hi = Math.min(total - 1, center + range);
   var expand = +$("expand").value, feather = +$("feather").value;
   var tol = (+$("tolerance").value - 50) * 0.6;
-  var backTo = video.currentTime;
+  var backTo = state.editTime;
+  var done = 0;
   stopVideoLoop();
-  $("editApplyAllBtn").disabled = true;
+  $("editApplyRangeBtn").disabled = true;
   try {
-    var masks = [];
-    for (var i = 0; i < times.length; i++){
-      await seekTo(Math.min(times[i], Math.max(0, dur - 0.05)));
-      var existing = null;
-      state.videoMasks.forEach(function(m){ if (Math.abs(m.t - times[i]) < step / 2) existing = m; });
-      var base;
-      if (existing && tol === 0 && state.editSourceLabel !== "算法抠图"){
-        base = normalizeMask(existing.canvas, state.editBase.width, state.editBase.height);
+    for (var idx = lo; idx <= hi; idx++){
+      if (idx === center) continue;
+      var t = Math.min(idx / EDIT_FPS, Math.max(0, (video.duration || 0) - 0.001));
+      await seekTo(t);
+      var ses = state.editSessions[idx];
+      var base, orig, label;
+      if (ses && ses.base){
+        // This frame was adjusted before: keep its own mask, layer this
+        // adjustment on top instead of recomputing it away.
+        orig = cloneCanvas(ses.base);
+        base = cloneCanvas(ses.base);
+        label = ses.label || state.editSourceLabel;
       } else {
-        base = algoMaskCanvas(560, tol);
-        if (!base) continue;
-        base = normalizeMask(base, state.editBase.width, state.editBase.height);
+        var entry = entryForEdit(t);
+        if (entry && entry.canvas && tol === 0 && state.editSourceLabel !== "算法抠图"){
+          base = normalizeMask(entry.canvas, state.editBase.width, state.editBase.height);
+          label = (entry.label || state.editSourceLabel).replace("（已调整）", "");
+        } else {
+          base = algoMaskCanvas(560, tol);
+          if (!base) continue;
+          base = normalizeMask(base, state.editBase.width, state.editBase.height);
+          label = "算法抠图";
+        }
+        orig = cloneCanvas(base);
       }
       applyDelta(base);
-      masks.push({ t: times[i], canvas: morphMask(base, expand, feather),
-                   span: step / 2 + 0.06, label: state.editSourceLabel + "（已调整）" });
-      setEditStatus("应用到全部帧：" + (i + 1) + " / " + times.length + " 帧…");
+      var final = morphMask(base, expand, feather);
+      var found = null;
+      state.videoMasks.forEach(function(m){ if (m.edited && Math.abs(m.t - t) < 0.01) found = m; });
+      if (found){ found.canvas = final; found.label = label + "（已调整）"; }
+      else state.videoMasks.push({ t: t, canvas: final, span: 0.02,
+                                   label: label + "（已调整）", edited: true });
+      state.editSessions[idx] = {
+        base: base, orig: orig,
+        add: state.editAdd ? cloneCanvas(state.editAdd) : blankLike(base),
+        erase: state.editErase ? cloneCanvas(state.editErase) : blankLike(base),
+        time: t, label: label,
+        expand: $("expand").value, feather: $("feather").value,
+        tolerance: $("tolerance").value, undo: []
+      };
+      done++;
+      setEditStatus("应用到相邻帧：" + done + " / " + (hi - lo) + " 帧…");
       await new Promise(function(r){ setTimeout(r, 0); });
     }
-    if (masks.length) state.videoMasks = masks;
-    state.editSessions = {}; state.editUndo = [];
+    state.videoMasks.sort(function(a, b){ return a.t - b.t; });
     await seekTo(backTo);
-    loadEditFrame();
-    setEditStatus("已应用到全部 " + masks.length + " 帧（抽帧掩码，帧间套用）。点「渲染」看效果。");
+    restoreEditSession(center);
+    setEditStatus("已应用到第 " + (lo + 1) + "–" + (hi + 1) + " 帧（当前帧前后各 " +
+      range + " 帧），范围外的帧没动。点「渲染」看效果。");
   } finally {
-    $("editApplyAllBtn").disabled = false;
+    $("editApplyRangeBtn").disabled = false;
+    syncEditFrameUI();
   }
 }
 
