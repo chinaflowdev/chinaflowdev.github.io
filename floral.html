@@ -178,6 +178,16 @@ a{color:var(--pink)}
 .chip[aria-pressed="true"]{background:#c65d7b;color:#fff;border-color:#c65d7b}
 .region select{width:100%;padding:9px;border:1px solid var(--line);border-radius:4px;background:#fff;font:inherit}
 .region label{font-size:13px;color:#726c63}
+
+/* 手机端按钮横排小字，不竖排挤压 */
+.btn{white-space:nowrap}
+@media (max-width:640px){
+  .row{flex-wrap:nowrap;gap:8px}
+  .row .btn{flex:1 1 0;min-width:0;padding:8px 6px;font-size:13px;letter-spacing:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .export-row .btn{flex:1 1 0}
+  .chip{padding:6px 10px;font-size:13px;white-space:nowrap}
+  .badge{font-size:11px;letter-spacing:.04em;max-width:92%}
+}
 </style>
 </head>
 <body>
@@ -527,46 +537,115 @@ function drawSprite(ctx,img,x,y,size,angle){
 }
 
 
-/* 没抠图时认人：边框是背景样本，离背景越远越像主体；
-   再只留靠画面中央的最大连通块，树、地面这类边上的一片不算人。 */
+/* 没抠图时认全人：背景多为浅色。先取边框中位色作背景样本，
+   凡与背景色差明显（饱和、偏暗、肤色、发色、草帽黄）都算人物候选；
+   闭运算连上头/手臂/腿与躯干，取中央连通块并补内部洞。 */
 function approxPersonMask(cells, cols, rows, p){
-  var br=0,bg2=0,bb=0,bn=0,x,y,i;
-  for(x=0;x<cols;x++){ [x,(rows-1)*cols+x].forEach(function(j){br+=cells[j].r;bg2+=cells[j].g;bb+=cells[j].b;bn++;}); }
-  for(y=0;y<rows;y++){ [y*cols,y*cols+cols-1].forEach(function(j){br+=cells[j].r;bg2+=cells[j].g;bb+=cells[j].b;bn++;}); }
-  br/=bn; bg2/=bn; bb/=bn;
+  var x,y,i,j;
+  // border median = background sample (robust if person touches an edge)
+  var rs=[],gs=[],bs=[];
+  for(x=0;x<cols;x++){ [x,(rows-1)*cols+x].forEach(function(k){rs.push(cells[k].r);gs.push(cells[k].g);bs.push(cells[k].b);}); }
+  for(y=0;y<rows;y++){ [y*cols,y*cols+cols-1].forEach(function(k){rs.push(cells[k].r);gs.push(cells[k].g);bs.push(cells[k].b);}); }
+  function med(a){a.sort(function(u,v){return u-v;});return a[a.length>>1];}
+  var br=med(rs),bg2=med(gs),bb=med(bs);
+  var bgLum=(0.2126*br+0.7152*bg2+0.0722*bb)/255;
   var cand=new Uint8Array(cols*rows);
   for(y=0;y<rows;y++)for(x=0;x<cols;x++){
     i=y*cols+x; var c=cells[i];
-    var dist=Math.sqrt((c.r-br)*(c.r-br)+(c.g-bg2)*(c.g-bg2)+(c.b-bb)*(c.b-bb))/441;
-    var cx=(x+0.5)/cols-0.5, cy=(y+0.5)/rows-0.5;
-    var center=1-Math.min(1,Math.sqrt(cx*cx*1.6+cy*cy*0.7)*1.7);
-    var score=dist*0.78+center*0.34+(c.sat>0.3?0.08:0);
-    if(score>0.34 && dist>0.13) cand[i]=1;
+    var dr=c.r-br,dg=c.g-bg2,db=c.b-bb;
+    var dist=Math.sqrt(dr*dr+dg*dg+db*db);           // 0..441
+    var skin = c.r>110 && c.r>c.g+12 && c.g>c.b+4 && c.r-c.b>28;      // face/arms/legs
+    var hair = c.lum<0.42 && c.sat<0.65;                              // dark hair/outline
+    var straw= c.r>130 && c.g>95 && c.r>c.b+45 && c.g>c.b+25;         // hat yellow
+    var sat  = c.sat>0.22 && dist>34;                                 // dress etc.
+    var dark = bgLum-c.lum>0.14 && dist>30;
+    var far  = dist>52;                                               // clearly not bg
+    if(far||sat||dark||skin||hair||straw) cand[i]=1;
+    // near-bg only counts if distinctly more saturated/darker than bg
+    if(dist<26 && !hair) cand[i]=0;
   }
-  // connected components, keep best central one
-  var seen=new Uint8Array(cols*rows), best=null, bestScore=-1;
-  for(i=0;i<cand.length;i++){
-    if(!cand[i]||seen[i]) continue;
+  function dilate(m,r){
+    var o=new Uint8Array(m.length);
+    for(y=0;y<rows;y++)for(x=0;x<cols;x++){
+      var hit=0;
+      for(var dy=-r;dy<=r&&!hit;dy++)for(var dx=-r;dx<=r;dx++){
+        var nx=x+dx,ny=y+dy;
+        if(nx>=0&&ny>=0&&nx<cols&&ny<rows&&m[ny*cols+nx]){hit=1;break;}
+      }
+      o[y*cols+x]=hit;
+    }
+    return o;
+  }
+  function erode(m,r){
+    var o=new Uint8Array(m.length);
+    for(y=0;y<rows;y++)for(x=0;x<cols;x++){
+      var all=1;
+      for(var dy=-r;dy<=r&&all;dy++)for(var dx=-r;dx<=r;dx++){
+        var nx=x+dx,ny=y+dy;
+        if(nx<0||ny<0||nx>=cols||ny>=rows||!m[ny*cols+nx]){all=0;break;}
+      }
+      o[y*cols+x]=all;
+    }
+    return o;
+  }
+  // closing (dilate then erode) bridges neck/wrist/ankle gaps; radius scales with grid
+  var rad=Math.max(1,Math.round(Math.min(cols,rows)/36));
+  var closed=erode(dilate(cand,rad),rad);
+  // connected components on closed mask; keep central ones, not only the biggest
+  var seen=new Uint8Array(cols*rows), comps=[];
+  for(i=0;i<closed.length;i++){
+    if(!closed[i]||seen[i]) continue;
     var stack=[i], comp=[], sx=0, sy=0; seen[i]=1;
     while(stack.length){
-      var j=stack.pop(); comp.push(j); sx+=(j%cols)/cols; sy+=Math.floor(j/cols)/rows;
+      j=stack.pop(); comp.push(j); sx+=(j%cols)/cols; sy+=Math.floor(j/cols)/rows;
       var jx=j%cols, jy=Math.floor(j/cols);
-      [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d){
+      [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]].forEach(function(d){
         var nx=jx+d[0], ny=jy+d[1];
         if(nx<0||ny<0||nx>=cols||ny>=rows) return;
         var k=ny*cols+nx;
-        if(cand[k]&&!seen[k]){seen[k]=1;stack.push(k);}
+        if(closed[k]&&!seen[k]){seen[k]=1;stack.push(k);}
       });
     }
-    if(comp.length<Math.max(6,cols*rows*0.004)) continue;
-    var mx=sx/comp.length-0.5, my=sy/comp.length-0.5;
-    var centrality=1-Math.min(1,Math.sqrt(mx*mx*1.8+my*my));
-    var sc=comp.length*(0.35+centrality);
-    if(sc>bestScore){bestScore=sc;best=comp;}
+    comps.push({cells:comp,cx:sx/comp.length,cy:sy/comp.length});
   }
+  comps.sort(function(a,b){return b.cells.length-a.cells.length;});
   var mask=new Uint8Array(cols*rows);
-  if(best) best.forEach(function(j){mask[j]=1;});
-  else for(i=0;i<cells.length;i++) if(isFilled(cells[i],p)) mask[i]=1;
+  if(!comps.length){
+    for(i=0;i<cells.length;i++) if(isFilled(cells[i],p)) mask[i]=1;
+    return mask;
+  }
+  var main=comps[0];
+  // bounding box of main comp, expanded: keep sizable comps whose centre lies in/near it
+  var minx=1,maxx=0,miny=1,maxy=0;
+  main.cells.forEach(function(k){
+    var kx=(k%cols)/cols, ky=Math.floor(k/cols)/rows;
+    if(kx<minx)minx=kx; if(kx>maxx)maxx=kx; if(ky<miny)miny=ky; if(ky>maxy)maxy=ky;
+  });
+  var padX=(maxx-minx)*0.45+0.06, padY=(maxy-miny)*0.35+0.06;
+  comps.forEach(function(cp,idx){
+    var keep = idx===0 ||
+      (cp.cells.length>=Math.max(4,cols*rows*0.0015) &&
+       cp.cx>minx-padX && cp.cx<maxx+padX && cp.cy>miny-padY && cp.cy<maxy+padY &&
+       cp.cx>0.08 && cp.cx<0.92);
+    if(keep) cp.cells.forEach(function(k){ if(cand[k]||closed[k]) mask[k]=1; });
+  });
+  // fill holes: background flood from border; unreached zeros are interior -> person
+  var outside=new Uint8Array(cols*rows), q=[];
+  for(x=0;x<cols;x++){ q.push(x); q.push((rows-1)*cols+x); }
+  for(y=0;y<rows;y++){ q.push(y*cols); q.push(y*cols+cols-1); }
+  while(q.length){
+    j=q.pop();
+    if(outside[j]||mask[j]) continue;
+    outside[j]=1;
+    var ax=j%cols, ay=Math.floor(j/cols);
+    [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d){
+      var nx=ax+d[0],ny=ay+d[1];
+      if(nx>=0&&ny>=0&&nx<cols&&ny<rows) q.push(ny*cols+nx);
+    });
+  }
+  for(i=0;i<mask.length;i++) if(!mask[i]&&!outside[i]) mask[i]=1;
+  // final light closing to smooth, then intersect back near candidate support
+  mask=dilate(mask,1);
   return mask;
 }
 
