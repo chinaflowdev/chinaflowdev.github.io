@@ -107,6 +107,13 @@
   .progress{height:8px;background:#eee3d0;border-radius:99px;overflow:hidden;margin-top:12px;display:none}
   .progress.on{display:block}
   .progress i{display:block;height:100%;width:0;background:var(--pink);border-radius:99px;transition:width .2s}
+  .track-rounds{display:none;gap:6px;flex-wrap:wrap;margin-top:10px}
+  .track-rounds.on{display:flex}
+  .track-round{flex:1 1 30%;min-width:96px;text-align:center;padding:6px 4px;border:1px solid var(--line);border-radius:999px;font-size:12.5px;color:var(--muted,#726c63);background:#fffefa}
+  .track-round.active{border-color:var(--pink);color:var(--pink);font-weight:700;background:var(--pink-soft)}
+  .track-round.done{border-color:var(--green);color:var(--green);font-weight:600}
+  .track-status{display:none;margin-top:8px;font-size:13.5px;line-height:1.6}
+  .track-status.on{display:block}
   .status{font-size:13px;color:var(--green);margin:12px 2px 0;line-height:1.6;min-height:20px}
   .status.err{color:#b03a3a}
   /* library */
@@ -368,6 +375,12 @@ a{color:var(--pink)}
             <button class="btn ghost" id="autoTrackStopBtn" type="button" disabled>停止</button>
           </div>
           <div class="progress" id="trackProgress"><i id="trackProgressBar"></i></div>
+          <div class="track-rounds" id="trackRounds" aria-live="polite">
+            <span class="track-round" id="trackRound1">第 1/3 轮 · 粗抠</span>
+            <span class="track-round" id="trackRound2">第 2/3 轮 · 校正</span>
+            <span class="track-round" id="trackRound3">第 3/3 轮 · 修跳变</span>
+          </div>
+          <p class="cut-status track-status" id="trackStatus" aria-live="polite"></p>
         </div>
         <div class="ctl">
           <label>逐帧检查找瑕疵（可选，自动识别后）</label>
@@ -2831,22 +2844,34 @@ async function runAutoTrack(opts){
   $("autoTrackStopBtn").disabled = false;
   $("trackProgress").className = "progress on";
   $("trackProgressBar").style.width = "0%";
+  $("trackRounds").className = "track-rounds on";
+  $("trackStatus").className = "cut-status track-status on";
+  [1,2,3].forEach(function(n){
+    var chip = $("trackRound" + n);
+    chip.className = "track-round";
+    chip.textContent = "第 " + n + "/3 轮 · " + (n === 1 ? "粗抠" : n === 2 ? "校正" : "修跳变");
+  });
+  function setTrackStatus(msg, err){
+    var el = $("trackStatus");
+    el.textContent = msg || "";
+    el.className = "cut-status track-status on" + (err ? " err" : "");
+    setEditStatus(msg, err);
+  }
   stopVideoLoop();
   // WebGPU model when available; algorithm tracking otherwise / as corrector
   var useModel = false;
   try {
     var hasGPU = !!(navigator.gpu && await navigator.gpu.requestAdapter());
     if (hasGPU){
-      setEditStatus("正在加载 WebGPU 模型（第一次约 110 MB）…");
+      setTrackStatus("准备中：正在加载 WebGPU 模型（第一次约 110 MB），加载完跑三轮…");
       await loadSegmenter();
       useModel = segmenterDevice === "WebGPU";
     }
   } catch(e){ useModel = false; }
   var modeLabel = useModel ? "自动识别抠图（WebGPU）" : "自动识别抠图（算法跟踪）";
-  setEditStatus(useModel
-    ? "WebGPU 模型逐帧识别中，从第 " + (seedIdx + 1) + " 帧向前后走…"
-    : "算法跟踪中：颜色模型加上一帧位置，从第 " + (seedIdx + 1) + " 帧向前后逐帧抠…");
-  var tracked = [], done = 0, corrected = 0, refined = 0, jumpFixed = 0;
+  setTrackStatus((useModel ? "WebGPU 模型" : "算法跟踪") + "，共跑三轮，从第 " + (seedIdx + 1) + " 帧向前后走…");
+  var tracked = [], done = 0, corrected = 0, refined = 0, jumpFixed = 0, jumpFound = 0;
+  var roundsDone = [], phaseErrors = [], phaseStartedAt = 0;
   var seedCells = null;
   var results = {}; // gt -> {t, arr, anchor}
   results[seedT.toFixed(3)] = { t:seedT, arr:seedMask, anchor:true };
@@ -2856,11 +2881,34 @@ async function runAutoTrack(opts){
       : phase === 2 ? 0.55 + cur / Math.max(1, tot) * 0.35
       : 0.9 + cur / Math.max(1, tot) * 0.1;
     $("trackProgressBar").style.width = Math.round(frac * 100) + "%";
-    setEditStatus("第 " + phase + "/3 轮" + (phase === 1 ? "粗抠" : phase === 2 ? "校正颜色模型和位置" : "修跳变帧") +
+    setTrackStatus("第 " + phase + "/3 轮" + (phase === 1 ? "粗抠" : phase === 2 ? "校正颜色模型和位置" : "修跳变帧") +
       "：" + cur + " / " + tot + " 帧" + (gt != null ? "（" + gt.toFixed(1) + " 秒）" : "") +
       (corrected ? "，算法修正 " + corrected + " 帧" : "") +
       (refined ? "，第二轮校正 " + refined + " 帧" : "") +
       (jumpFixed ? "，修好跳变 " + jumpFixed + " 帧" : "") + "…");
+  }
+  // Every round announces itself next to the button and stays visible
+  // at least ~650ms, so a fast round 2/3 cannot flash past unseen.
+  async function phaseStart(phase, tot){
+    phaseStartedAt = Date.now();
+    [1,2,3].forEach(function(n){
+      var chip = $("trackRound" + n);
+      chip.className = "track-round" + (n === phase ? " active" : roundsDone.indexOf(n) >= 0 ? " done" : "");
+    });
+    $("autoTrackBtn").textContent = "第 " + phase + "/3 轮运行中…";
+    progress(phase, 0, Math.max(1, tot), null);
+    await new Promise(function(r){ requestAnimationFrame(function(){ requestAnimationFrame(r); }); });
+  }
+  async function phaseDone(phase, note){
+    var wait = 650 - (Date.now() - phaseStartedAt);
+    if (wait > 0 && !autoTrack.cancel) await new Promise(function(r){ setTimeout(r, wait); });
+    if (roundsDone.indexOf(phase) < 0) roundsDone.push(phase);
+    var chip = $("trackRound" + phase);
+    chip.className = "track-round done";
+    chip.textContent = "✓ 第 " + phase + "/3 轮" + (note ? " · " + note : "");
+    setTrackStatus("第 " + phase + "/3 轮完成" + (note ? "：" + note : "") +
+      (phase < 3 && !autoTrack.cancel ? "，接着跑第 " + (phase + 1) + " 轮…" : "。"));
+    await new Promise(function(r){ setTimeout(r, 0); });
   }
   async function walk(times){
     var prev = seedMask;
@@ -2951,9 +2999,9 @@ async function runAutoTrack(opts){
   async function jumpRound(){
     var times = Object.keys(results).map(function(k){ return results[k]; })
       .sort(function(a, b){ return a.t - b.t; });
-    if (times.length < 3){ progress(3, 1, 1, null); return; }
     var jumps = [];
     for (var i = 0; i < times.length; i++){
+      if (autoTrack.cancel) return;
       var e = times[i];
       if (e.anchor) continue;
       var pa = i > 0 ? areaOf(times[i-1].arr) : 0;
@@ -2965,8 +3013,17 @@ async function runAutoTrack(opts){
       else if (i > 0 && pa && area && maskIoU(e.arr, times[i-1].arr) < 0.32 &&
                !(i < times.length - 1 && na && maskIoU(e.arr, times[i+1].arr) > 0.5)) reason = "pos";
       if (reason) jumps.push(i);
+      if (i % 8 === 7 || i === times.length - 1){
+        progress(3, i + 1, Math.max(1, times.length), e.t);
+        await new Promise(function(r){ setTimeout(r, 0); });
+      }
     }
-    if (!jumps.length){ progress(3, 1, 1, null); return; }
+    jumpFound = jumps.length;
+    if (!jumps.length){
+      setTrackStatus("第 3/3 轮修跳变：逐帧查了 " + times.length + " 帧，没发现面积或位置跳变。");
+      return;
+    }
+    setTrackStatus("第 3/3 轮修跳变：发现 " + jumps.length + " 个跳变帧，逐个从好邻居重抠…");
     for (var ji = 0; ji < jumps.length; ji++){
       if (autoTrack.cancel) return;
       var idx = jumps[ji], entry = times[idx];
@@ -3001,10 +3058,24 @@ async function runAutoTrack(opts){
   try {
     await seekTo(seedT);
     seedCells = sample(state.source, state.sw, state.sh, w, h);
-    await walk(forward);
-    if (!autoTrack.cancel) await walk(backward);
-    if (!autoTrack.cancel) await refineRound();
-    if (!autoTrack.cancel) await jumpRound();
+    // Three rounds always run in order; one round failing does not
+    // skip the rest, and each round is announced before it starts.
+    var phases = [
+      { n:1, tot:total, run:async function(){ await walk(forward); if (!autoTrack.cancel) await walk(backward); },
+        note:function(){ return "粗抠 " + done + " 帧"; } },
+      { n:2, tot:total, run:refineRound,
+        note:function(){ return "校正 " + refined + " 帧"; } },
+      { n:3, tot:Math.max(1, Object.keys(results).length), run:jumpRound,
+        note:function(){ return "跳变 " + jumpFound + " 个，修好 " + jumpFixed + " 帧"; } }
+    ];
+    for (var pi = 0; pi < phases.length; pi++){
+      if (autoTrack.cancel) break;
+      var ph = phases[pi];
+      await phaseStart(ph.n, ph.tot);
+      try { await ph.run(); }
+      catch(e){ phaseErrors.push("第 " + ph.n + " 轮出错（" + (e && e.message ? e.message : e) + "）"); }
+      if (!autoTrack.cancel) await phaseDone(ph.n, ph.note());
+    }
     Object.keys(results).forEach(function(k){
       var e = results[k];
       if (e.anchor || Math.abs(e.t - seedT) < 0.01) return;
@@ -3022,17 +3093,20 @@ async function runAutoTrack(opts){
     state.videoMasks = kept.concat(tracked).sort(function(a, b){ return a.t - b.t; });
     autoTrack.running = false;
     $("autoTrackBtn").disabled = false;
+    $("autoTrackBtn").textContent = "自动识别抠图";
     $("autoTrackStopBtn").disabled = true;
-    $("trackProgress").className = "progress";
+    // keep bar + round chips + final counts visible next to the button
+    $("trackProgressBar").style.width = autoTrack.cancel ? $("trackProgressBar").style.width : "100%";
     await seekTo(seedT);
     if (!restoreEditSession(seedIdx)) loadEditFrame({ commit:false, quiet:true });
     syncEditFrameUI();
     if ($("fillMode").value !== "person") $("fillMode").value = "person";
     markDirty("自动识别抠图" + (autoTrack.cancel ? "已停止，已抠的帧保留" : "完成") + "。点预览区的「渲染」看效果。");
-    setEditStatus(autoTrack.cancel
-      ? "已停止。抠好的 " + tracked.length + " 帧保留，手动改过的帧没动。点「渲染」看效果。"
-      : "自动识别完成（三轮）：" + tracked.length + " 帧" + (useModel ? "（WebGPU 模型" + (corrected ? "，算法修正 " + corrected + " 帧" : "") + "）" : "（算法跟踪）") + "，第二轮校正 " + refined + " 帧，第三轮修好跳变 " + jumpFixed + " 帧" +
-        "。想检查就点下面「开始检查」（可选），不检查直接去渲染。");
+    setTrackStatus(autoTrack.cancel
+      ? "已停止（跑完 " + roundsDone.length + "/3 轮）。抠好的 " + tracked.length + " 帧保留，第二轮校正 " + refined + " 帧，第三轮修好跳变 " + jumpFixed + " 帧。点「渲染」看效果。"
+      : "自动识别完成，三轮都跑了：" + tracked.length + " 帧" + (useModel ? "（WebGPU 模型" + (corrected ? "，算法修正 " + corrected + " 帧" : "") + "）" : "（算法跟踪）") + "，第二轮校正 " + refined + " 帧，第三轮发现跳变 " + jumpFound + " 个、修好 " + jumpFixed + " 帧" +
+        (phaseErrors.length ? "。注意：" + phaseErrors.join("；") : "") +
+        "。想检查就点下面「开始检查」（可选），不检查直接去渲染。", phaseErrors.length > 0);
     if (!autoTrack.cancel && tracked.length){
       if (isSegment){
         Object.keys(review.marks).forEach(function(k){
