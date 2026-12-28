@@ -567,9 +567,12 @@ function drawSprite(ctx,img,x,y,size,angle){
 }
 
 
-/* 算法抠图兜底（GrabCut 式）：边框作背景种子、中央远离背景色作前景种子，
-   前景/背景各建多簇颜色模型，迭代重估模型并按颜色似然+邻域平滑重分；
-   再闭运算、取中央连通域、补洞、边缘羽化。没选 WebGPU 抠图时自动用它。 */
+/* 算法抠图兜底（GrabCut 式）：边框作背景种子、远离背景色作前景种子（不限中央，
+   枝条叶子常在画面边缘），前景/背景各建多簇颜色模型，迭代重估模型并按颜色似然
+   +弱邻域平滑重分；色差明显的像素直接保留，闭运算半径 1 且不删原候选，
+   连通域只删小噪点、细长枝和强色差块保留，再补洞、边缘羽化。
+   掩码在高于纹理格的分辨率上算（见 render），细枝不被格子平均掉。
+   没选 WebGPU 抠图时自动用它。 */
 function grabCutMask(cells, cols, rows, p){
   var x,y,i,j,n=cols*rows;
   var rs=[],gs=[],bs=[];
@@ -578,24 +581,28 @@ function grabCutMask(cells, cols, rows, p){
   function med(a){a.sort(function(u,v){return u-v;});return a[a.length>>1];}
   var br=med(rs),bgc=med(gs),bb=med(bs);
   var label=new Int8Array(n); // 1 fg, 0 bg, -1 unknown
+  var distArr=new Float32Array(n); // distance from border-median background colour
   for(y=0;y<rows;y++)for(x=0;x<cols;x++){
     i=y*cols+x; var c=cells[i];
     var dist=Math.sqrt((c.r-br)*(c.r-br)+(c.g-bgc)*(c.g-bgc)+(c.b-bb)*(c.b-bb));
+    distArr[i]=dist;
     var edge=(x<2||y<2||x>=cols-2||y>=rows-2);
-    var central=(x>cols*0.18&&x<cols*0.82&&y>rows*0.05&&y<rows*0.97);
     var skin=c.r>110&&c.r>c.g+12&&c.g>c.b+4&&c.r-c.b>28;
     var straw=c.r>130&&c.g>95&&c.r>c.b+45&&c.g>c.b+25;
-    if(edge&&dist<70) label[i]=0;
-    else if(central&&(dist>62||skin&&dist>34||straw&&dist>40)) label[i]=1;
+    var leaf=c.g>c.r+14&&c.g>c.b+8;
+    if(edge&&dist<55) label[i]=0;
+    else if(dist>58||skin&&dist>34||straw&&dist>40||leaf&&dist>36) label[i]=1;
     else label[i]=-1;
   }
   function clusters(want,K){
     var pts=[];
     for(i=0;i<n;i++) if(label[i]===want) pts.push(cells[i]);
     if(!pts.length) return [[br,bgc,bb]];
+    if(pts.length>6000){var sampled=[],step=pts.length/6000;
+      for(var si=0;si<pts.length;si+=step) sampled.push(pts[Math.floor(si)]); pts=sampled;}
     var cents=[];
     for(var k=0;k<K;k++){var q=pts[Math.floor((k+0.5)*pts.length/K)];cents.push([q.r,q.g,q.b]);}
-    for(var it=0;it<6;it++){
+    for(var it=0;it<4;it++){
       var sum=cents.map(function(){return[0,0,0,0];});
       pts.forEach(function(q){
         var bi=0,bd=1e18;
@@ -613,29 +620,33 @@ function grabCutMask(cells, cols, rows, p){
   }
   var sure=new Int8Array(n);
   for(i=0;i<n;i++) sure[i]=label[i];
-  for(var round=0;round<4;round++){
+  for(var round=0;round<3;round++){
     var fgC=clusters(1,5), bgC=clusters(0,4);
     var next=new Int8Array(n);
     for(y=0;y<rows;y++)for(x=0;x<cols;x++){
       i=y*cols+x;
       if(sure[i]===0&& (x<2||y<2||x>=cols-2||y>=rows-2)){next[i]=0;continue;}
       var df=nearest(cells[i],fgC), db=nearest(cells[i],bgC);
+      // obvious colour difference from every background cluster: keep outright,
+      // thin branches/leaves must not be smoothed away by their neighbours
+      if(db>68&&df<db-10){next[i]=1;continue;}
       var nb=0,cnt=0;
       [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d){
         var nx=x+d[0],ny=y+d[1];
         if(nx>=0&&ny>=0&&nx<cols&&ny<rows&&label[ny*cols+nx]>=0){cnt++;if(label[ny*cols+nx]===1)nb++;}
       });
-      var smooth=cnt?(nb/cnt-0.5)*36:0; // neighbour agreement, GrabCut smoothness term
+      var smooth=cnt?(nb/cnt-0.5)*16:0; // weak smoothness: strong term erases 1-cell-wide branches
       next[i]=(db+smooth>df)?1:0;
     }
     label=next;
   }
   var cand=new Uint8Array(n);
-  for(i=0;i<n;i++) cand[i]=label[i]===1?1:0;
-  function dilate(m,r){var o=new Uint8Array(n);for(y=0;y<rows;y++)for(x=0;x<cols;x++){var hit=0;for(var dy=-r;dy<=r&&!hit;dy++)for(var dx=-r;dx<=r;dx++){var nx=x+dx,ny=y+dy;if(nx>=0&&ny>=0&&nx<cols&&ny<rows&&m[ny*cols+nx]){hit=1;break;}}o[y*cols+x]=hit;}return o;}
-  function erode(m,r){var o=new Uint8Array(n);for(y=0;y<rows;y++)for(x=0;x<cols;x++){var all=1;for(var dy=-r;dy<=r&&all;dy++)for(var dx=-r;dx<=r;dx++){var nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=cols||ny>=rows||!m[ny*cols+nx]){all=0;break;}}o[y*cols+x]=all;}return o;}
-  var rad=Math.max(1,Math.round(Math.min(cols,rows)/36));
+  for(i=0;i<n;i++) cand[i]=(label[i]===1||distArr[i]>105)?1:0;
+  function dilate(m,r){var o=new Uint8Array(n);for(y=0;y<rows;y++)for(x=0;x<cols;x++){var hit=0;for(var dy=-r;dy<=r&&!hit;dy++){var ny=y+dy;if(ny<0||ny>=rows)continue;for(var dx=-r;dx<=r;dx++){var nx=x+dx;if(nx>=0&&nx<cols&&m[ny*cols+nx]){hit=1;break;}}}o[y*cols+x]=hit;}return o;}
+  function erode(m,r){var o=new Uint8Array(n);for(y=0;y<rows;y++)for(x=0;x<cols;x++){var all=1;for(var dy=-r;dy<=r&&all;dy++){var ny=y+dy;if(ny<0||ny>=rows){all=0;break;}for(var dx=-r;dx<=r;dx++){var nx=x+dx;if(nx<0||nx>=cols||!m[ny*cols+nx]){all=0;break;}}}o[y*cols+x]=all;}return o;}
+  var rad=1; // small closing only fills pinholes; bigger radius + erosion kills thin branches
   var closed=erode(dilate(cand,rad),rad);
+  for(i=0;i<n;i++) if(cand[i]) closed[i]=1; // closing must never delete a candidate cell
   var seen=new Uint8Array(n),comps=[];
   for(i=0;i<n;i++){
     if(!closed[i]||seen[i])continue;
@@ -646,7 +657,12 @@ function grabCutMask(cells, cols, rows, p){
         var nx=jx+d[0],ny=jy+d[1];if(nx<0||ny<0||nx>=cols||ny>=rows)return;
         var k=ny*cols+nx;if(closed[k]&&!seen[k]){seen[k]=1;stack.push(k);}
       });}
-    comps.push({cells:comp,cx:sx/comp.length,cy:sy/comp.length});
+    var bx0=cols,bx1=0,by0=rows,by1=0,strong=0;
+    comp.forEach(function(k){var kx=k%cols,ky=Math.floor(k/cols);
+      if(kx<bx0)bx0=kx;if(kx>bx1)bx1=kx;if(ky<by0)by0=ky;if(ky>by1)by1=ky;
+      if(distArr[k]>92)strong++;});
+    comps.push({cells:comp,cx:sx/comp.length,cy:sy/comp.length,
+      w:bx1-bx0+1,h:by1-by0+1,strong:strong});
   }
   comps.sort(function(a,b){return b.cells.length-a.cells.length;});
   var mask=new Uint8Array(n);
@@ -656,7 +672,13 @@ function grabCutMask(cells, cols, rows, p){
     if(kx<minx)minx=kx;if(kx>maxx)maxx=kx;if(ky<miny)miny=ky;if(ky>maxy)maxy=ky;});
   var padX=(maxx-minx)*0.45+0.06,padY=(maxy-miny)*0.35+0.06;
   comps.forEach(function(cp,idx){
-    var keep=idx===0||(cp.cells.length>=Math.max(4,n*0.0015)&&cp.cx>minx-padX&&cp.cx<maxx+padX&&cp.cy>miny-padY&&cp.cy<maxy+padY&&cp.cx>0.08&&cp.cx<0.92);
+    // only drop small noise specks. Thin elongated pieces (branches) and
+    // strong-colour pieces (leaves, blossom) survive wherever they sit,
+    // including at the frame edge; other blobs still need to sit near main.
+    var elongated=Math.max(cp.w,cp.h)>=6&&cp.cells.length<=Math.max(cp.w,cp.h)*3;
+    var strongPiece=cp.strong>=2&&cp.strong>=cp.cells.length*0.5;
+    var nearMain=cp.cells.length>=Math.max(4,n*0.0015)&&cp.cx>minx-padX&&cp.cx<maxx+padX&&cp.cy>miny-padY&&cp.cy<maxy+padY;
+    var keep=idx===0||elongated||strongPiece||nearMain;
     if(keep)cp.cells.forEach(function(k){mask[k]=1;});
   });
   var outside=new Uint8Array(n),q=[];
@@ -723,7 +745,22 @@ function render(ctx, W, H, style, p, source, sw, sh, pattern, bgStyle, bgPattern
   if (pm){
     for (i=0;i<cells.length;i++) if (pm[i*4+3] > 90 && pm[i*4] > 90) mask[i]=1;
   } else if (p.fillMode === "person"){
-    mask = approxPersonMask(cells, cols, rows, p);
+    // mask at higher resolution than the texture grid, then fold back:
+    // a 2px branch averaged into a 16px cell disappears, at 4x it survives.
+    // any surviving sub-cell keeps the whole texture cell.
+    var sub=Math.max(1,Math.min(4,Math.floor(320/Math.max(cols,rows))));
+    var hiCells=sub>1?sample(source,sw,sh,cols*sub,rows*sub):null;
+    if(hiCells){
+      var hiMask=approxPersonMask(hiCells,cols*sub,rows*sub,p);
+      for(y=0;y<rows;y++)for(x=0;x<cols;x++){
+        var hit=0;
+        for(var sy2=0;sy2<sub&&!hit;sy2++)for(var sx2=0;sx2<sub;sx2++)
+          if(hiMask[(y*sub+sy2)*cols*sub+(x*sub+sx2)]){hit=1;break;}
+        mask[y*cols+x]=hit;
+      }
+    } else {
+      mask = approxPersonMask(cells, cols, rows, p);
+    }
   } else {
     for (i=0;i<cells.length;i++) if (isFilled(cells[i],p)) mask[i]=1;
   }
