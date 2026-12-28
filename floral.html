@@ -1,0 +1,1040 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>花纹电影管线 · Floral Film Pipeline</title>
+<meta name="description" content="Upload an image or video and convert it locally in your browser into floral, sakura, ASCII or emoji patterns. Nothing leaves your device.">
+<link rel="canonical" href="https://chinaflowdev.github.io/floral.html">
+<meta property="og:title" content="花纹电影管线 · Floral Film Pipeline">
+<meta property="og:description" content="Local floral pattern conversion for images and video, in your browser.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://chinaflowdev.github.io/floral.html">
+<meta name="twitter:card" content="summary">
+<style>
+  * { box-sizing: border-box; }
+  :root{
+    --paper:#faf6ef; --card:#fffdf8; --ink:#2c2620; --muted:#7a6f61;
+    --line:#e7ddcd; --pink:#c65d7b; --pink-soft:#f6e3e8; --green:#4a6b4f;
+    --green-soft:#e6eee2; --gold:#b07d3c;
+  }
+  body{
+    margin:0; background:var(--paper); color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
+  }
+  button,input,select{font:inherit}
+  button{min-height:40px;cursor:pointer}
+  .wrap{max-width:1240px;margin:0 auto;padding:20px 18px 56px}
+  header{padding:8px 2px 18px}
+  h1{font-family:"Songti SC","Noto Serif SC","STSong",serif;font-size:clamp(26px,4vw,38px);margin:0 0 8px;font-weight:700;letter-spacing:.02em}
+  h1 .dot{color:var(--pink)}
+  .sub{color:var(--muted);font-size:15px;line-height:1.7;margin:0;max-width:720px}
+  .sub b{color:var(--ink)}
+  .layout{display:grid;grid-template-columns:348px 1fr;gap:20px;align-items:start}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+  .panel + .panel{margin-top:16px}
+  .panel h2{font-family:"Songti SC","Noto Serif SC",serif;font-size:17px;margin:0 0 4px}
+  .panel .hint{color:var(--muted);font-size:13px;line-height:1.6;margin:0 0 14px}
+  /* upload */
+  .drop{
+    border:1.5px dashed #cdbfa6;border-radius:14px;
+    padding:22px 14px;text-align:center;background:#fdfaf3;transition:border-color .15s,background .15s;
+  }
+  .drop.over{border-color:var(--pink);background:var(--pink-soft)}
+  .drop .big{font-size:15px;font-weight:600;margin:0 0 4px}
+  .drop .small{color:var(--muted);font-size:12.5px;margin:0 0 14px;line-height:1.6}
+  .btn{
+    border:1px solid var(--line);background:#fff;color:var(--ink);
+    border-radius:10px;padding:8px 16px;font-size:14px;font-weight:600;
+  }
+  .btn:hover{border-color:#c9b995}
+  .btn.primary{background:var(--green);border-color:var(--green);color:#fff}
+  .btn.primary:hover{background:#3d5a42}
+  .btn.pink{background:var(--pink);border-color:var(--pink);color:#fff}
+  .btn.pink:hover{background:#b04e6a}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .btn.ghost{background:transparent}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .row .btn{flex:1}
+  /* style picker */
+  .styles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .style-card{
+    border:1.5px solid var(--line);border-radius:12px;padding:8px;background:#fff;
+    text-align:left;min-height:0;width:100%;user-select:none;-webkit-tap-highlight-color:transparent;
+  }
+  .style-card:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
+  .style-card canvas{width:100%;height:auto;display:block;border-radius:8px;background:var(--paper)}
+  .style-card .name{font-weight:700;font-size:14px;margin:8px 2px 2px}
+  .style-card .desc{color:var(--muted);font-size:12px;line-height:1.5;margin:0 2px 4px}
+  .style-card[aria-pressed="true"]{border-color:var(--pink);box-shadow:0 0 0 1px var(--pink) inset}
+  /* controls */
+  .ctl{margin:14px 0}
+  .ctl label{display:flex;justify-content:space-between;font-size:13.5px;font-weight:600;margin-bottom:6px}
+  .ctl label output{color:var(--pink);font-variant-numeric:tabular-nums}
+  .ctl .note{color:var(--muted);font-size:12px;margin:4px 0 0;line-height:1.5}
+  input[type="range"]{width:100%;accent-color:var(--pink);min-height:32px;margin:0}
+  select{width:100%;min-height:40px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:0 10px}
+  .checks{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+  .check{
+    display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);
+    border-radius:999px;padding:8px 14px;font-size:13.5px;background:#fff;cursor:pointer;min-height:40px;
+  }
+  .check input{width:17px;height:17px;accent-color:var(--green);margin:0}
+  /* preview */
+  .stage{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+  .stage-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+  .stage-head h2{font-family:"Songti SC","Noto Serif SC",serif;font-size:17px;margin:0}
+  .stats{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+  .canvas-box{position:relative;border-radius:12px;overflow:hidden;background:#f3ecdd;border:1px solid var(--line)}
+  #view{display:block;width:100%;height:auto}
+  .badge{
+    position:absolute;top:10px;left:10px;background:rgba(44,38,32,.78);color:#fdf8ee;
+    font-size:12px;padding:5px 11px;border-radius:999px;pointer-events:none;
+  }
+  .transport{margin-top:14px;display:none}
+  .transport.on{display:block}
+  .transport .row{align-items:center}
+  .transport input[type="range"]{flex:1;width:auto}
+  .time{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .export-row{margin-top:14px}
+  .progress{height:8px;background:#eee3d0;border-radius:99px;overflow:hidden;margin-top:12px;display:none}
+  .progress.on{display:block}
+  .progress i{display:block;height:100%;width:0;background:var(--pink);border-radius:99px;transition:width .2s}
+  .status{font-size:13px;color:var(--green);margin:12px 2px 0;line-height:1.6;min-height:20px}
+  .status.err{color:#b03a3a}
+  /* library */
+  .lib-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+  .lib-item{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#fff}
+  .lib-item .meta{flex:1;min-width:0}
+  .lib-item .fname{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lib-item .fsub{font-size:12px;color:var(--muted)}
+  .tag{font-size:11px;padding:2px 8px;border-radius:99px;background:var(--green-soft);color:var(--green);white-space:nowrap}
+  .tag.work{background:var(--pink-soft);color:var(--pink)}
+  .lib-item button{min-height:36px;padding:4px 12px;font-size:13px}
+  .empty{color:var(--muted);font-size:13px;line-height:1.7;margin:0}
+  /* code */
+  details.code{margin-top:20px;background:#2c2620;color:#f0e7d8;border-radius:16px;padding:6px 20px}
+  details.code summary{cursor:pointer;font-family:"Songti SC","Noto Serif SC",serif;font-size:16px;padding:14px 0;min-height:40px}
+  details.code p{color:#cbbfa9;font-size:13.5px;line-height:1.75;margin:0 0 12px}
+  details.code pre{
+    font-size:12.5px;line-height:1.65;margin:0 0 16px;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    white-space:pre-wrap;word-break:break-word;
+  }
+  details.code .btn{margin-bottom:18px;background:transparent;color:#f0e7d8;border-color:#5a5044}
+  footer{color:var(--muted);font-size:12.5px;line-height:1.8;margin-top:26px;padding:0 2px}
+  @media (max-width:900px){
+    .layout{grid-template-columns:1fr}
+    .preview-col{order:-1}
+    .wrap{padding:14px 12px 48px}
+  }
+
+/* elegant refinement */
+body{background:#fbf7f0}
+.wrap{max-width:1180px;padding:44px 24px 72px}
+header{padding:12px 2px 30px;border-bottom:1px solid #e9dfd0;margin-bottom:30px}
+h1{font-size:clamp(30px,4.5vw,44px);font-weight:600;letter-spacing:.06em}
+.sub{font-size:15.5px;line-height:1.9;color:#857763}
+.layout{gap:28px}
+.panel,.stage{background:#fffdf9;border:1px solid #ece1d1;border-radius:6px;padding:24px;box-shadow:none}
+.panel h2,.stage-head h2{font-weight:600;letter-spacing:.05em}
+.btn{border-radius:999px;padding:8px 20px;font-weight:500}
+.style-card{border-radius:6px;border-width:1px}
+.style-card[aria-pressed="true"]{border-color:#d98aa5;box-shadow:0 0 0 1px #d98aa5 inset}
+.drop{border-radius:6px;border-color:#ddcdb4}
+.canvas-box{border-radius:6px}
+a{color:#c65d7b}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>花纹电影管线<span class="dot">。</span></h1>
+    <p class="sub">上传一张图片或一段视频，选一种花纹素材，<b>全部在本机浏览器里转换</b>——文件存在这台设备的浏览器存储中，不经过任何服务器。藤蔓沿格边走，叶子顺着明暗方向，花占大格。</p>
+  </header>
+
+  <div class="layout">
+    <div class="controls-col">
+      <section class="panel">
+        <h2>1 · 放入素材</h2>
+        <p class="hint">图片或视频都可以。文件会存进浏览器本地库，下次打开还在。</p>
+        <div class="drop" id="drop">
+          <p class="big">把图片或视频拖到这里</p>
+          <p class="small">支持 JPG / PNG / WebP / MP4 / WebM / MOV（浏览器能播的格式）</p>
+          <button class="btn primary" id="pickBtn" type="button">选择文件</button>
+          <input type="file" id="fileInput" accept="image/*,video/*" hidden>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn ghost" id="demoBtn" type="button">用示例画面试试</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>2 · 选花纹素材</h2>
+        <p class="hint">四种素材，点选即换，预览实时重绘。</p>
+        <div class="styles" id="styles">
+          <button class="style-card" type="button" data-style="real" aria-pressed="true">
+            <canvas width="280" height="190"></canvas>
+            <p class="name">真实版</p><p class="desc">带光泽与露珠的花瓣、叶脉、粗藤</p>
+          </button>
+          <button class="style-card" type="button" data-style="sakura" aria-pressed="false">
+            <canvas width="280" height="190"></canvas>
+            <p class="name">樱花版</p><p class="desc">粉色五瓣樱花，手绘平涂</p>
+          </button>
+          <button class="style-card" type="button" data-style="ascii" aria-pressed="false">
+            <canvas width="280" height="190"></canvas>
+            <p class="name">ASCII 版</p><p class="desc">字符按明暗排布的字符画</p>
+          </button>
+          <button class="style-card" type="button" data-style="emoji" aria-pressed="false">
+            <canvas width="280" height="190"></canvas>
+            <p class="name">Emoji 版</p><p class="desc">🌸🍃🌺 按颜色与明暗拼贴</p>
+          </button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>3 · 调算法</h2>
+        <p class="hint">格子越小花纹越细，视频转换也越吃性能。</p>
+        <div class="ctl">
+          <label for="cell">花纹大小 <output id="cellOut">16 px</output></label>
+          <input type="range" id="cell" min="8" max="36" step="1" value="16">
+        </div>
+        <div class="ctl">
+          <label for="thresh">填充范围 <output id="threshOut">62%</output></label>
+          <input type="range" id="thresh" min="25" max="92" step="1" value="62">
+          <p class="note">往右拉，花纹铺得越满；往左拉，只填最暗的主体。</p>
+        </div>
+        <div class="ctl">
+          <label for="flower">花的比例 <output id="flowerOut">38%</output></label>
+          <input type="range" id="flower" min="0" max="80" step="1" value="38">
+        </div>
+        <div class="ctl">
+          <label for="fillMode">填哪里</label>
+          <select id="fillMode">
+            <option value="subject" selected>主体（暗部 + 彩色区域）</option>
+            <option value="dark">仅暗部</option>
+            <option value="all">全图铺满</option>
+          </select>
+        </div>
+        <div class="ctl">
+          <label for="bgMode">底图</label>
+          <select id="bgMode">
+            <option value="fade" selected>原图淡底</option>
+            <option value="paper">米白纯底</option>
+            <option value="orig">原图全底</option>
+          </select>
+        </div>
+        <div class="checks">
+          <label class="check"><input type="checkbox" id="vine" checked> 藤蔓</label>
+          <label class="check"><input type="checkbox" id="leaf" checked> 叶子</label>
+          <label class="check"><input type="checkbox" id="bloom" checked> 花</label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>本地素材库</h2>
+        <p class="hint">存在这台设备的浏览器 IndexedDB 里。清浏览器数据会一并清掉。</p>
+        <ul class="lib-list" id="libList"></ul>
+        <p class="empty" id="libEmpty">还没有存过文件。上传后会出现在这里，作品导出后也会存一份。</p>
+      </section>
+    </div>
+
+    <div class="preview-col">
+      <section class="stage">
+        <div class="stage-head">
+          <h2 id="stageTitle">预览 · 示例画面</h2>
+          <span class="stats" id="stats"></span>
+        </div>
+        <div class="canvas-box">
+          <canvas id="view" width="960" height="640"></canvas>
+          <span class="badge" id="badge">真实版</span>
+        </div>
+
+        <div class="transport" id="transport">
+          <div class="row">
+            <button class="btn" id="playBtn" type="button" style="flex:0 0 auto">▶ 播放</button>
+            <input type="range" id="seek" min="0" max="1000" value="0" aria-label="进度">
+            <span class="time" id="timeLabel">0.0 / 0.0 秒</span>
+          </div>
+        </div>
+
+        <div class="row export-row">
+          <button class="btn" id="compareBtn" type="button">按住看原图</button>
+          <button class="btn pink" id="exportBtn" type="button">导出 PNG 图片</button>
+        </div>
+        <div class="progress" id="progress"><i id="progressBar"></i></div>
+        <p class="status" id="status" aria-live="polite"></p>
+      </section>
+
+      <details class="code">
+        <summary>算法代码（就是上面正在跑的这一套）</summary>
+        <p>核心思路：把画面切成格子，每格取平均色和亮度；亮度低于阈值、或颜色够鲜明的格子判定为主体。主体格之间沿格边连藤蔓，叶子按亮度梯度方向转，花按比例占大格。每格的随机数由坐标哈希决定，所以视频逐帧转换时花纹不闪烁。视频导出用 canvas.captureStream + MediaRecorder，全程本地。</p>
+        <pre id="algoPre"></pre>
+        <button class="btn" id="copyCode" type="button">复制算法代码</button>
+      </details>
+    </div>
+  </div>
+
+  <footer>转换、存储、导出都在你的浏览器里完成。视频导出为 WebM（VP9/VP8），带原声（浏览器支持时）；图片导出为 PNG。长视频请耐心等它播完一遍，导出速度与播放速度相同。</footer>
+</div>
+
+<video id="srcVideo" playsinline muted loop style="display:none"></video>
+
+<script>
+(function(){
+"use strict";
+var $ = function(id){ return document.getElementById(id); };
+var view = $("view"), vctx = view.getContext("2d");
+var video = $("srcVideo");
+
+var state = {
+  style: "real",
+  kind: "demo",            // demo | image | video
+  source: null,            // drawable
+  sw: 960, sh: 640,
+  name: "示例画面",
+  exporting: false,
+  compare: false,
+  raf: 0
+};
+var STYLE_NAMES = { real:"真实版", sakura:"樱花版", ascii:"ASCII 版", emoji:"Emoji 版" };
+
+function params(){
+  return {
+    cell: +$("cell").value,
+    thresh: +$("thresh").value / 100,
+    flower: +$("flower").value / 100,
+    fillMode: $("fillMode").value,
+    bgMode: $("bgMode").value,
+    vine: $("vine").checked,
+    leaf: $("leaf").checked,
+    bloom: $("bloom").checked
+  };
+}
+
+/* ---------- deterministic hash: same cell, same flower, every frame ---------- */
+function hash(x, y, s){
+  var n = Math.sin(x * 127.1 + y * 311.7 + (s||0) * 74.7) * 43758.5453;
+  return n - Math.floor(n);
+}
+function clamp(v,a,b){ return v<a?a:(v>b?b:v); }
+function rgb(r,g,b,a){ return "rgba("+(r|0)+","+(g|0)+","+(b|0)+","+(a==null?1:a)+")"; }
+
+/* ---------- sampling ---------- */
+var sampleCanvas = document.createElement("canvas");
+function sample(source, sw, sh, cols, rows){
+  sampleCanvas.width = cols; sampleCanvas.height = rows;
+  var c = sampleCanvas.getContext("2d", { willReadFrequently:true });
+  c.drawImage(source, 0, 0, sw, sh, 0, 0, cols, rows);
+  var data;
+  try { data = c.getImageData(0,0,cols,rows).data; }
+  catch(e){ return null; }
+  var cells = new Array(cols*rows);
+  for (var i=0;i<cols*rows;i++){
+    var r=data[i*4], g=data[i*4+1], b=data[i*4+2];
+    var mx=Math.max(r,g,b), mn=Math.min(r,g,b);
+    cells[i] = {
+      r:r, g:g, b:b,
+      lum:(0.2126*r+0.7152*g+0.0722*b)/255,
+      sat: mx===0?0:(mx-mn)/mx
+    };
+  }
+  return cells;
+}
+function isFilled(cell, p){
+  if (p.fillMode === "all") return cell.lum < 0.97;
+  if (p.fillMode === "dark") return cell.lum < p.thresh;
+  return cell.lum < p.thresh || (cell.sat > 0.32 && cell.lum < p.thresh + 0.18);
+}
+
+/* ---------- element painters ---------- */
+function petalPath(ctx, len, wid){
+  ctx.beginPath();
+  ctx.moveTo(0,0);
+  ctx.bezierCurveTo(wid, -len*0.35, wid*0.72, -len*0.92, 0, -len);
+  ctx.bezierCurveTo(-wid*0.72, -len*0.92, -wid, -len*0.35, 0, 0);
+  ctx.closePath();
+}
+function drawRealFlower(ctx, x, y, r, seed, cell){
+  // tint petals toward the source colour so the pattern follows the garment
+  var tr = clamp(cell.r*0.45 + 215*0.55, 0, 255);
+  var tg = clamp(cell.g*0.35 + 120*0.65, 0, 255);
+  var tb = clamp(cell.b*0.45 + 150*0.55, 0, 255);
+  var petals = 5 + Math.floor(hash(seed,1,7)*2);
+  var rot = hash(seed,2,7) * Math.PI * 2;
+  ctx.save(); ctx.translate(x,y); ctx.rotate(rot);
+  for (var i=0;i<petals;i++){
+    ctx.save(); ctx.rotate(i/petals*Math.PI*2);
+    var grad = ctx.createRadialGradient(0,-r*0.1,r*0.08, 0,-r*0.55,r*1.05);
+    grad.addColorStop(0, rgb(255,248,240));
+    grad.addColorStop(0.45, rgb(tr+38, tg+34, tb+30));
+    grad.addColorStop(1, rgb(tr-28, tg-30, tb-24));
+    petalPath(ctx, r, r*0.52);
+    ctx.fillStyle = grad; ctx.fill();
+    ctx.strokeStyle = rgb(tr-70, tg-66, tb-58, 0.35); ctx.lineWidth = Math.max(0.6, r*0.03); ctx.stroke();
+    // vein
+    ctx.beginPath(); ctx.moveTo(0,-r*0.12);
+    ctx.quadraticCurveTo(r*0.05,-r*0.55,0,-r*0.9);
+    ctx.strokeStyle = rgb(tr-60, tg-55, tb-50, 0.4); ctx.stroke();
+    // dew gloss
+    var dx = (hash(seed,i,11)-0.5)*r*0.5, dy = -r*(0.45+hash(seed,i,12)*0.4);
+    var dg = ctx.createRadialGradient(dx,dy,0,dx,dy,r*0.16);
+    dg.addColorStop(0,"rgba(255,255,255,0.95)");
+    dg.addColorStop(0.4,"rgba(255,255,255,0.35)");
+    dg.addColorStop(1,"rgba(255,255,255,0)");
+    ctx.beginPath(); ctx.arc(dx,dy,r*0.16,0,Math.PI*2); ctx.fillStyle=dg; ctx.fill();
+    ctx.restore();
+  }
+  // stamens
+  ctx.fillStyle = "#e8b64c";
+  for (var j=0;j<7;j++){
+    var a = hash(seed,j,13)*Math.PI*2, d = r*(0.08+hash(seed,j,14)*0.16);
+    ctx.beginPath(); ctx.arc(Math.cos(a)*d, Math.sin(a)*d, Math.max(0.8,r*0.055), 0, Math.PI*2); ctx.fill();
+  }
+  ctx.beginPath(); ctx.arc(0,0,Math.max(1,r*0.1),0,Math.PI*2);
+  ctx.fillStyle = "#c98a2e"; ctx.fill();
+  ctx.restore();
+}
+function drawSakura(ctx, x, y, r, seed){
+  var rot = hash(seed,3,7) * Math.PI * 2;
+  var tones = ["#f9d7e0","#f6c3d4","#f2aec6","#fbe4ec"];
+  ctx.save(); ctx.translate(x,y); ctx.rotate(rot);
+  for (var i=0;i<5;i++){
+    ctx.save(); ctx.rotate(i/5*Math.PI*2);
+    ctx.beginPath();
+    ctx.moveTo(0,0);
+    ctx.bezierCurveTo(r*0.55,-r*0.3, r*0.5,-r*0.85, r*0.14,-r);
+    ctx.lineTo(0,-r*0.84);
+    ctx.lineTo(-r*0.14,-r);
+    ctx.bezierCurveTo(-r*0.5,-r*0.85, -r*0.55,-r*0.3, 0,0);
+    ctx.closePath();
+    ctx.fillStyle = tones[Math.floor(hash(seed,i,15)*tones.length)];
+    ctx.fill();
+    ctx.strokeStyle = "rgba(198,93,123,0.45)"; ctx.lineWidth = Math.max(0.6,r*0.035); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0,-r*0.1); ctx.lineTo(0,-r*0.78);
+    ctx.strokeStyle = "rgba(198,93,123,0.35)"; ctx.stroke();
+    ctx.restore();
+  }
+  ctx.fillStyle = "#d96b8c";
+  for (var j=0;j<6;j++){
+    var a=j/6*Math.PI*2;
+    ctx.beginPath(); ctx.arc(Math.cos(a)*r*0.16, Math.sin(a)*r*0.16, Math.max(0.7,r*0.05),0,Math.PI*2); ctx.fill();
+  }
+  ctx.restore();
+}
+function drawLeaf(ctx, x, y, len, angle, seed, real){
+  ctx.save(); ctx.translate(x,y); ctx.rotate(angle);
+  var wid = len*0.34;
+  ctx.beginPath();
+  ctx.moveTo(0,0);
+  ctx.bezierCurveTo(wid,-len*0.3, wid*0.6,-len*0.85, 0,-len);
+  ctx.bezierCurveTo(-wid*0.6,-len*0.85, -wid,-len*0.3, 0,0);
+  ctx.closePath();
+  if (real){
+    var g = ctx.createLinearGradient(0,0,0,-len);
+    var hueShift = hash(seed,4,7)*26;
+    g.addColorStop(0, rgb(46+hueShift, 92+hueShift, 52));
+    g.addColorStop(0.55, rgb(74+hueShift, 128+hueShift, 72));
+    g.addColorStop(1, rgb(112+hueShift, 162+hueShift, 96));
+    ctx.fillStyle = g;
+  } else {
+    ctx.fillStyle = hash(seed,4,7) > 0.5 ? "#7ba877" : "#5f9264";
+  }
+  ctx.fill();
+  ctx.beginPath(); ctx.moveTo(0,-len*0.06); ctx.quadraticCurveTo(len*0.03,-len*0.5,0,-len*0.94);
+  ctx.strokeStyle = real ? "rgba(230,245,220,0.65)" : "rgba(240,250,235,0.6)";
+  ctx.lineWidth = Math.max(0.6, len*0.045); ctx.stroke();
+  if (real){
+    ctx.strokeStyle = "rgba(230,245,220,0.3)"; ctx.lineWidth = Math.max(0.4,len*0.025);
+    for (var i=1;i<=3;i++){
+      var yy=-len*(0.25+i*0.18);
+      ctx.beginPath(); ctx.moveTo(0,yy); ctx.quadraticCurveTo(wid*0.4,yy-len*0.06,wid*0.62,yy-len*0.14); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0,yy); ctx.quadraticCurveTo(-wid*0.4,yy-len*0.06,-wid*0.62,yy-len*0.14); ctx.stroke();
+    }
+    var dx=(hash(seed,5,7)-0.5)*wid, dy=-len*(0.4+hash(seed,6,7)*0.35);
+    var dg=ctx.createRadialGradient(dx,dy,0,dx,dy,len*0.13);
+    dg.addColorStop(0,"rgba(255,255,255,0.9)"); dg.addColorStop(1,"rgba(255,255,255,0)");
+    ctx.beginPath(); ctx.arc(dx,dy,len*0.13,0,Math.PI*2); ctx.fillStyle=dg; ctx.fill();
+  }
+  ctx.restore();
+}
+function drawVineSeg(ctx, x1,y1,x2,y2, seed, real, w){
+  var mx=(x1+x2)/2 + (hash(seed,8,7)-0.5)*w*0.9;
+  var my=(y1+y2)/2 + (hash(seed,9,7)-0.5)*w*0.9;
+  ctx.beginPath(); ctx.moveTo(x1,y1); ctx.quadraticCurveTo(mx,my,x2,y2);
+  ctx.strokeStyle = real ? "rgba(84,74,44,0.9)" : "rgba(74,107,79,0.85)";
+  ctx.lineWidth = Math.max(1.2, w*(real?0.16:0.1));
+  ctx.lineCap = "round"; ctx.stroke();
+  if (real){
+    ctx.beginPath(); ctx.moveTo(x1,y1); ctx.quadraticCurveTo(mx,my,x2,y2);
+    ctx.strokeStyle = "rgba(150,140,90,0.5)"; ctx.lineWidth = Math.max(0.5,w*0.05); ctx.stroke();
+  }
+  // tendril curl
+  if (hash(seed,10,7) > 0.72){
+    ctx.beginPath();
+    ctx.arc(mx,my, w*0.22, hash(seed,11,7)*6.28, hash(seed,11,7)*6.28 + 4.2);
+    ctx.strokeStyle = real ? "rgba(96,110,58,0.8)" : "rgba(95,146,100,0.8)";
+    ctx.lineWidth = Math.max(0.7,w*0.06); ctx.stroke();
+  }
+}
+
+/* ---------- main render ---------- */
+var ASCII_RAMP = " .:-=+*#%@";
+function pickEmoji(cell){
+  var r=cell.r,g=cell.g,b=cell.b;
+  if (g > r+18 && g > b+10) return cell.lum < 0.32 ? "🌿" : "🍃";
+  if (r > 170 && g > 130 && b < 110) return "🌼";
+  if (b > r+25 && b > g+10) return "🪻";
+  if (r > 150 && g < 105 && b < 115) return "🌺";
+  if (cell.lum < 0.28) return "🌿";
+  if (cell.lum > 0.78) return "🌸";
+  return cell.sat > 0.35 ? "🌺" : "🌸";
+}
+
+function render(ctx, W, H, style, p, source, sw, sh){
+  var cellPx = Math.max(6, p.cell * (W/960));
+  var cols = Math.max(4, Math.round(W/cellPx));
+  var rows = Math.max(4, Math.round(H/cellPx));
+  var cw = W/cols, ch = H/rows;
+  var cells = sample(source, sw, sh, cols, rows);
+  if (!cells) return { filled:0, total:cols*rows };
+
+  // background
+  if (p.bgMode === "paper" || style === "ascii" && p.bgMode !== "orig"){
+    ctx.fillStyle = style === "ascii" ? "#f7f1e3" : "#faf6ef";
+    ctx.fillRect(0,0,W,H);
+    if (p.bgMode === "fade" && style !== "ascii"){
+      ctx.globalAlpha = 0.34; ctx.drawImage(source,0,0,sw,sh,0,0,W,H); ctx.globalAlpha = 1;
+      ctx.fillStyle = "rgba(250,246,239,0.45)"; ctx.fillRect(0,0,W,H);
+    }
+  } else {
+    ctx.drawImage(source,0,0,sw,sh,0,0,W,H);
+    if (p.bgMode === "fade"){
+      ctx.fillStyle = "rgba(250,246,239,0.52)"; ctx.fillRect(0,0,W,H);
+    }
+  }
+
+  var filled = 0, i, x, y, idx;
+  var mask = new Uint8Array(cols*rows);
+  for (i=0;i<cells.length;i++){ if (isFilled(cells[i],p)){ mask[i]=1; filled++; } }
+
+  if (style === "ascii"){
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.font = "700 " + Math.max(7, cw*1.08) + "px ui-monospace,Menlo,Consolas,monospace";
+    for (y=0;y<rows;y++) for (x=0;x<cols;x++){
+      idx = y*cols+x; var c = cells[idx];
+      var t = clamp(1 - c.lum, 0, 1);
+      var chIdx = Math.min(ASCII_RAMP.length-1, Math.floor(t*ASCII_RAMP.length));
+      if (chIdx === 0) continue;
+      var dk = 0.55;
+      ctx.fillStyle = rgb(c.r*dk+30, c.g*dk+24, c.b*dk+26);
+      ctx.fillText(ASCII_RAMP[chIdx], (x+0.5)*cw, (y+0.5)*ch);
+    }
+    return { filled:filled, total:cols*rows };
+  }
+
+  if (style === "emoji"){
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.font = Math.max(8, cw*1.25) + "px 'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif";
+    for (y=0;y<rows;y++) for (x=0;x<cols;x++){
+      idx = y*cols+x;
+      if (!mask[idx]) continue;
+      ctx.fillText(pickEmoji(cells[idx]), (x+0.5)*cw, (y+0.54)*ch);
+    }
+    return { filled:filled, total:cols*rows };
+  }
+
+  var real = style === "real";
+
+  // 1) vines along cell edges between filled neighbours
+  if (p.vine){
+    for (y=0;y<rows;y++) for (x=0;x<cols;x++){
+      idx = y*cols+x;
+      if (!mask[idx]) continue;
+      var cx=(x+0.5)*cw, cy=(y+0.5)*ch;
+      if (x+1<cols && mask[idx+1] && hash(x,y,21) > 0.28)
+        drawVineSeg(ctx, cx, cy, cx+cw, cy, x*131+y*17, real, cw);
+      if (y+1<rows && mask[idx+cols] && hash(x,y,22) > 0.28)
+        drawVineSeg(ctx, cx, cy, cx, cy+ch, x*57+y*149, real, cw);
+    }
+  }
+
+  // 2) leaves (small, along luminance gradient) and 3) flowers (big cells)
+  for (y=0;y<rows;y++) for (x=0;x<cols;x++){
+    idx = y*cols+x;
+    if (!mask[idx]) continue;
+    var cell = cells[idx];
+    var cx2=(x+0.5)*cw + (hash(x,y,31)-0.5)*cw*0.4;
+    var cy2=(y+0.5)*ch + (hash(x,y,32)-0.5)*ch*0.4;
+    var seed = x*1009 + y*9176;
+    var isFlower = p.bloom && hash(x,y,33) < p.flower;
+    if (isFlower){
+      var r = cw * (real ? 0.78 : 0.72) * (0.8 + hash(x,y,34)*0.45);
+      if (real) drawRealFlower(ctx, cx2, cy2, r, seed, cell);
+      else drawSakura(ctx, cx2, cy2, r, seed);
+    } else if (p.leaf){
+      var gl = cells[y*cols+Math.max(0,x-1)].lum, gr = cells[y*cols+Math.min(cols-1,x+1)].lum;
+      var gu = cells[Math.max(0,y-1)*cols+x].lum, gd = cells[Math.min(rows-1,y+1)*cols+x].lum;
+      var ang = Math.atan2(gd-gu, gr-gl) + Math.PI/2 + (hash(x,y,35)-0.5)*0.9;
+      var len = cw * (real ? 0.95 : 0.85) * (0.75 + hash(x,y,36)*0.5);
+      drawLeaf(ctx, cx2, cy2+len*0.32, len, ang, seed, real);
+      if (hash(x,y,37) > 0.62)
+        drawLeaf(ctx, cx2, cy2+len*0.3, len*0.66, ang + 2.2 + hash(x,y,38), seed+5, real);
+    }
+  }
+  return { filled:filled, total:cols*rows };
+}
+
+/* ---------- demo scene ---------- */
+function makeDemo(){
+  var c = document.createElement("canvas"); c.width=960; c.height=640;
+  var x = c.getContext("2d");
+  var sky = x.createLinearGradient(0,0,0,640);
+  sky.addColorStop(0,"#cfe0ea"); sky.addColorStop(0.6,"#eef0e4"); sky.addColorStop(1,"#e6e3cf");
+  x.fillStyle=sky; x.fillRect(0,0,960,640);
+  x.fillStyle="#b9c9a8"; x.beginPath(); x.ellipse(480,700,720,190,0,0,Math.PI*2); x.fill();
+  x.fillStyle="#9db98d"; x.beginPath(); x.ellipse(140,680,420,160,0,0,Math.PI*2); x.fill();
+  // tree
+  x.strokeStyle="#5a4632"; x.lineCap="round";
+  x.lineWidth=26; x.beginPath(); x.moveTo(150,640); x.quadraticCurveTo(165,430,140,300); x.stroke();
+  x.lineWidth=13; x.beginPath(); x.moveTo(148,360); x.quadraticCurveTo(240,300,330,262); x.stroke();
+  x.lineWidth=10; x.beginPath(); x.moveTo(144,320); x.quadraticCurveTo(70,262,26,196); x.stroke();
+  var blobs=[[150,220,120],[260,262,84],[60,180,78],[330,300,60],[110,300,86]];
+  blobs.forEach(function(b,i){
+    x.fillStyle = i%2 ? "#6d9a5e" : "#7fae6d";
+    x.beginPath(); x.arc(b[0],b[1],b[2],0,Math.PI*2); x.fill();
+  });
+  // figure in a deep blue gown
+  x.fillStyle="#2e4a8f";
+  x.beginPath();
+  x.moveTo(560,250);
+  x.bezierCurveTo(520,380,452,520,420,632);
+  x.lineTo(712,632);
+  x.bezierCurveTo(676,512,618,378,592,250);
+  x.closePath(); x.fill();
+  x.fillStyle="#24407e";
+  x.beginPath(); x.moveTo(560,250); x.bezierCurveTo(545,400,520,540,505,632); x.lineTo(585,632);
+  x.bezierCurveTo(580,500,575,370,576,252); x.closePath(); x.fill();
+  // bodice + arms
+  x.fillStyle="#35549c"; x.beginPath(); x.ellipse(576,252,34,44,0,0,Math.PI*2); x.fill();
+  x.strokeStyle="#e8bfa4"; x.lineWidth=17;
+  x.beginPath(); x.moveTo(548,232); x.quadraticCurveTo(496,300,486,372); x.stroke();
+  x.beginPath(); x.moveTo(604,232); x.quadraticCurveTo(656,292,676,356); x.stroke();
+  // hair + head
+  x.fillStyle="#3a2a20"; x.beginPath(); x.ellipse(576,168,42,66,0,0,Math.PI*2); x.fill();
+  x.fillStyle="#f0c8ab"; x.beginPath(); x.arc(576,158,31,0,Math.PI*2); x.fill();
+  x.fillStyle="#3a2a20"; x.beginPath(); x.ellipse(576,132,33,20,0,Math.PI,Math.PI*2); x.fill();
+  // ground flowers dots
+  for (var i=0;i<130;i++){
+    var fx=hash(i,3,51)*960, fy=520+hash(i,4,51)*112;
+    x.fillStyle=["#e58bb0","#f2d06b","#ffffff","#c65d7b"][i%4];
+    x.beginPath(); x.arc(fx,fy,3.4,0,Math.PI*2); x.fill();
+  }
+  return c;
+}
+var demoCanvas = makeDemo();
+
+/* ---------- preview plumbing ---------- */
+function fitCanvas(){
+  var maxW = 1080;
+  var scale = Math.min(1, maxW/state.sw);
+  view.width = Math.round(state.sw*scale);
+  view.height = Math.round(state.sh*scale);
+}
+function drawPreview(){
+  if (!state.source) return;
+  if (state.compare){
+    vctx.drawImage(state.source,0,0,state.sw,state.sh,0,0,view.width,view.height);
+    return;
+  }
+  var t0 = performance.now();
+  var res = render(vctx, view.width, view.height, state.style, params(), state.source, state.sw, state.sh);
+  var ms = Math.max(1, Math.round(performance.now()-t0));
+  var pct = res.total ? Math.round(res.filled/res.total*100) : 0;
+  $("stats").textContent = view.width+"×"+view.height+" · 花纹覆盖 "+pct+"% · 单帧 "+ms+" ms";
+}
+function setStatus(msg, err){
+  var s = $("status"); s.textContent = msg || ""; s.className = "status" + (err?" err":"");
+}
+function refreshChrome(){
+  $("badge").textContent = STYLE_NAMES[state.style];
+  $("stageTitle").textContent = "预览 · " + state.name;
+  $("transport").className = "transport" + (state.kind==="video" ? " on" : "");
+  $("exportBtn").textContent = state.kind==="video" ? "导出 WebM 视频" : "导出 PNG 图片";
+  document.querySelectorAll(".style-card").forEach(function(card){
+    card.setAttribute("aria-pressed", card.dataset.style===state.style ? "true":"false");
+  });
+}
+function loadDemo(){
+  stopVideoLoop();
+  state.kind="demo"; state.source=demoCanvas; state.sw=960; state.sh=640; state.name="示例画面";
+  fitCanvas(); refreshChrome(); drawPreview();
+  setStatus("这是示例画面。上传你自己的图片或视频，就会换成你的素材。");
+}
+
+/* ---------- style thumbnails ---------- */
+function drawThumbs(){
+  var cellByStyle = { real:26, sakura:26, ascii:30, emoji:46 };
+  document.querySelectorAll(".style-card").forEach(function(card){
+    var p = params(); p.cell = cellByStyle[card.dataset.style] || 26;
+    var c = card.querySelector("canvas");
+    render(c.getContext("2d"), c.width, c.height, card.dataset.style, p, demoCanvas, 960, 640);
+  });
+}
+
+/* ---------- IndexedDB local library ---------- */
+var dbPromise = null;
+function openDB(){
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise(function(resolve, reject){
+    if (!window.indexedDB) { reject(new Error("no idb")); return; }
+    var req = indexedDB.open("hua-wen-dian-ying", 1);
+    req.onupgradeneeded = function(){
+      req.result.createObjectStore("files", { keyPath:"id", autoIncrement:true });
+    };
+    req.onsuccess = function(){ resolve(req.result); };
+    req.onerror = function(){ reject(req.error); };
+  });
+  return dbPromise;
+}
+function idbTx(mode, fn){
+  return openDB().then(function(db){
+    return new Promise(function(resolve, reject){
+      var tx = db.transaction("files", mode);
+      var store = tx.objectStore("files");
+      var out = fn(store);
+      tx.oncomplete = function(){ resolve(out && out._value); };
+      tx.onerror = function(){ reject(tx.error); };
+      if (out && out.onsuccess !== undefined){
+        out.onsuccess = function(){ out._value = out.result; };
+      }
+    });
+  });
+}
+function saveToLibrary(blob, name, kind){
+  return idbTx("readwrite", function(store){
+    return store.add({ blob:blob, name:name, kind:kind, size:blob.size, type:blob.type, at:Date.now() });
+  }).then(refreshLibrary).catch(function(){ /* storage unavailable: conversion still works */ });
+}
+function fmtSize(n){
+  if (n > 1048576) return (n/1048576).toFixed(1)+" MB";
+  if (n > 1024) return Math.round(n/1024)+" KB";
+  return n+" B";
+}
+function refreshLibrary(){
+  return idbTx("readonly", function(store){ return store.getAll(); }).then(function(items){
+    var list = $("libList"); list.innerHTML = "";
+    items = (items||[]).slice().reverse();
+    $("libEmpty").style.display = items.length ? "none" : "";
+    items.forEach(function(item){
+      var li = document.createElement("li"); li.className="lib-item";
+      var tag = document.createElement("span");
+      tag.className = "tag" + (item.kind==="work" ? " work" : "");
+      tag.textContent = item.kind==="work" ? "作品" : (item.type.indexOf("video")===0 ? "视频" : "图片");
+      var meta = document.createElement("div"); meta.className="meta";
+      var fn = document.createElement("div"); fn.className="fname"; fn.textContent = item.name;
+      var fs = document.createElement("div"); fs.className="fsub";
+      fs.textContent = fmtSize(item.size) + " · " + new Date(item.at).toLocaleDateString("zh-CN");
+      meta.appendChild(fn); meta.appendChild(fs);
+      var load = document.createElement("button"); load.className="btn"; load.type="button"; load.textContent="载入";
+      load.onclick = function(){ loadBlob(item.blob, item.name); };
+      var del = document.createElement("button"); del.className="btn ghost"; del.type="button"; del.textContent="删除";
+      del.onclick = function(){
+        idbTx("readwrite", function(store){ return store.delete(item.id); }).then(refreshLibrary);
+      };
+      li.appendChild(tag); li.appendChild(meta); li.appendChild(load); li.appendChild(del);
+      list.appendChild(li);
+    });
+  }).catch(function(){
+    $("libEmpty").textContent = "这个浏览器不允许本地存储，转换和导出仍可正常使用，只是关掉页面后素材不保留。";
+  });
+}
+
+/* ---------- loading user files ---------- */
+var currentURL = null;
+function loadBlob(blob, name){
+  if (currentURL) URL.revokeObjectURL(currentURL);
+  currentURL = URL.createObjectURL(blob);
+  stopVideoLoop();
+  if (blob.type.indexOf("video") === 0){
+    video.src = currentURL;
+    video.onloadedmetadata = function(){
+      state.kind="video"; state.source=video;
+      state.sw=video.videoWidth; state.sh=video.videoHeight; state.name=name;
+      video.loop = true; video.muted = true;
+      fitCanvas(); refreshChrome(); updateTime();
+      video.currentTime = Math.min(0.1, (video.duration||1)/2);
+    };
+    video.onseeked = function(){ if (video.paused) drawPreview(); };
+    video.onerror = function(){ setStatus("这个视频格式浏览器播不了，换 MP4 或 WebM 试试。", true); };
+  } else if (blob.type.indexOf("image") === 0){
+    var img = new Image();
+    img.onload = function(){
+      state.kind="image"; state.source=img;
+      state.sw=img.naturalWidth; state.sh=img.naturalHeight; state.name=name;
+      fitCanvas(); refreshChrome(); drawPreview();
+      setStatus("已载入图片，调好样式后导出 PNG。");
+    };
+    img.onerror = function(){ setStatus("这张图片读不出来，换一张试试。", true); };
+    img.src = currentURL;
+  } else {
+    setStatus("只支持图片和视频文件。", true);
+  }
+}
+function handleFile(file){
+  if (!file) return;
+  if (file.type.indexOf("image")!==0 && file.type.indexOf("video")!==0){
+    setStatus("只支持图片和视频文件。", true); return;
+  }
+  loadBlob(file, file.name);
+  saveToLibrary(file, file.name, "source");
+  setStatus("已存进本地素材库，正在转换预览……");
+}
+
+/* ---------- video transport ---------- */
+function stopVideoLoop(){
+  cancelAnimationFrame(state.raf);
+  if (!video.paused) video.pause();
+  $("playBtn").textContent = "▶ 播放";
+}
+function videoLoop(){
+  if (video.paused || video.ended) return;
+  drawPreview();
+  updateTime();
+  state.raf = requestAnimationFrame(videoLoop);
+}
+function updateTime(){
+  var d = video.duration || 0, t = video.currentTime || 0;
+  $("timeLabel").textContent = t.toFixed(1)+" / "+d.toFixed(1)+" 秒";
+  if (d > 0 && document.activeElement !== $("seek"))
+    $("seek").value = Math.round(t/d*1000);
+}
+$("playBtn").addEventListener("click", function(){
+  if (state.kind !== "video") return;
+  if (video.paused){
+    video.play().then(function(){
+      $("playBtn").textContent = "⏸ 暂停";
+      state.raf = requestAnimationFrame(videoLoop);
+    }).catch(function(){ setStatus("播放被浏览器拦下了，再点一次。", true); });
+  } else {
+    stopVideoLoop(); drawPreview();
+  }
+});
+$("seek").addEventListener("input", function(){
+  if (state.kind !== "video" || !video.duration) return;
+  video.currentTime = (+$("seek").value/1000) * video.duration;
+  updateTime();
+});
+video.addEventListener("timeupdate", updateTime);
+
+/* ---------- export ---------- */
+function downloadBlob(blob, filename){
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000);
+}
+function baseName(){
+  return state.name.replace(/\.[^.]+$/, "") || "花纹";
+}
+function exportPNG(){
+  var scale = Math.min(2, 1920/state.sw);
+  var c = document.createElement("canvas");
+  c.width = Math.round(state.sw*scale); c.height = Math.round(state.sh*scale);
+  render(c.getContext("2d"), c.width, c.height, state.style, params(), state.source, state.sw, state.sh);
+  c.toBlob(function(blob){
+    if (!blob){ setStatus("导出失败，换个浏览器试试。", true); return; }
+    var name = baseName() + "-" + STYLE_NAMES[state.style] + ".png";
+    downloadBlob(blob, name);
+    saveToLibrary(blob, name, "work");
+    setStatus("已导出 " + name + "（" + c.width + "×" + c.height + "），本地库里也存了一份。");
+  }, "image/png");
+}
+function exportVideo(){
+  if (state.exporting) return;
+  if (!window.MediaRecorder || !view.captureStream){
+    setStatus("这个浏览器不支持本地录制导出（MediaRecorder），换 Chrome 或 Edge 试试。", true);
+    return;
+  }
+  var mime = ["video/webm;codecs=vp9","video/webm;codecs=vp8","video/webm"].filter(function(m){
+    return MediaRecorder.isTypeSupported(m);
+  })[0];
+  if (!mime){ setStatus("这个浏览器不支持 WebM 录制，换 Chrome 或 Edge 试试。", true); return; }
+
+  state.exporting = true;
+  $("exportBtn").disabled = true;
+  $("progress").className = "progress on";
+  var wasLoop = video.loop; video.loop = false; video.muted = false;
+  stopVideoLoop();
+
+  var stream = view.captureStream(30);
+  try {
+    var vs = video.captureStream ? video.captureStream() : null;
+    if (vs) vs.getAudioTracks().forEach(function(t){ stream.addTrack(t); });
+  } catch(e){ /* no audio track: export silent */ }
+
+  var chunks = [];
+  var rec = new MediaRecorder(stream, { mimeType:mime, videoBitsPerSecond: 8000000 });
+  rec.ondataavailable = function(e){ if (e.data.size) chunks.push(e.data); };
+  rec.onstop = function(){
+    state.exporting = false;
+    $("exportBtn").disabled = false;
+    $("progress").className = "progress";
+    video.loop = wasLoop; video.muted = true;
+    var blob = new Blob(chunks, { type:"video/webm" });
+    var name = baseName() + "-" + STYLE_NAMES[state.style] + ".webm";
+    downloadBlob(blob, name);
+    saveToLibrary(blob, name, "work");
+    setStatus("已导出 " + name + "（" + fmtSize(blob.size) + "），本地库里也存了一份。");
+    drawPreview();
+  };
+
+  function begin(){
+    rec.start(250);
+    video.play().then(function(){
+      $("playBtn").textContent = "⏸ 暂停";
+      (function tick(){
+        if (!state.exporting) return;
+        drawPreview(); updateTime();
+        var d = video.duration || 1;
+        $("progressBar").style.width = Math.min(100, video.currentTime/d*100) + "%";
+        setStatus("正在本地转换导出…… " + Math.round(video.currentTime/d*100) + "%（播完自动保存，别切走页面）");
+        if (!video.ended) requestAnimationFrame(tick);
+      })();
+    }).catch(function(){
+      state.exporting=false; $("exportBtn").disabled=false;
+      setStatus("播放被浏览器拦下了，点一下播放再导出。", true);
+    });
+  }
+  video.onended = function(){ if (state.exporting) rec.stop(); video.onended = null; };
+  if (video.currentTime > 0.05){
+    video.onseeked = function(){ video.onseeked = function(){ if (video.paused) drawPreview(); }; begin(); };
+    video.currentTime = 0;
+  } else begin();
+}
+$("exportBtn").addEventListener("click", function(){
+  if (state.kind === "video") exportVideo(); else exportPNG();
+});
+
+/* ---------- compare original ---------- */
+var compareBtn = $("compareBtn");
+function compareOn(e){ e.preventDefault(); state.compare = true; drawPreview(); }
+function compareOff(){ if (state.compare){ state.compare = false; drawPreview(); } }
+compareBtn.addEventListener("pointerdown", compareOn);
+window.addEventListener("pointerup", compareOff);
+compareBtn.addEventListener("pointerleave", compareOff);
+
+/* ---------- wiring ---------- */
+$("pickBtn").addEventListener("click", function(){ $("fileInput").click(); });
+$("fileInput").addEventListener("change", function(){
+  handleFile($("fileInput").files[0]);
+  $("fileInput").value = "";
+});
+var drop = $("drop");
+["dragenter","dragover"].forEach(function(ev){
+  drop.addEventListener(ev, function(e){ e.preventDefault(); drop.classList.add("over"); });
+});
+["dragleave","drop"].forEach(function(ev){
+  drop.addEventListener(ev, function(e){ e.preventDefault(); drop.classList.remove("over"); });
+});
+drop.addEventListener("drop", function(e){
+  var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  handleFile(f);
+});
+$("demoBtn").addEventListener("click", loadDemo);
+
+document.querySelectorAll(".style-card").forEach(function(card){
+  card.addEventListener("click", function(){
+    state.style = card.dataset.style;
+    refreshChrome(); drawPreview();
+  });
+});
+
+function syncOutputs(){
+  $("cellOut").textContent = $("cell").value + " px";
+  $("threshOut").textContent = $("thresh").value + "%";
+  $("flowerOut").textContent = $("flower").value + "%";
+}
+["cell","thresh","flower","fillMode","bgMode","vine","leaf","bloom"].forEach(function(id){
+  $(id).addEventListener("input", function(){
+    syncOutputs();
+    if (state.kind !== "video" || video.paused) drawPreview();
+  });
+});
+
+/* ---------- algorithm code text ---------- */
+var ALGO = [
+"// 花纹电影管线 · 核心算法（纯本地，无服务器）",
+"// 1. 切格取样：每格取平均色、亮度、饱和度",
+"function sample(source, cols, rows) {",
+"  const c = document.createElement('canvas');",
+"  c.width = cols; c.height = rows;",
+"  const ctx = c.getContext('2d');",
+"  ctx.drawImage(source, 0, 0, cols, rows);",
+"  const d = ctx.getImageData(0, 0, cols, rows).data;",
+"  return Array.from({length: cols*rows}, (_, i) => {",
+"    const r=d[i*4], g=d[i*4+1], b=d[i*4+2];",
+"    return { r, g, b,",
+"      lum: (0.2126*r + 0.7152*g + 0.0722*b) / 255,",
+"      sat: (Math.max(r,g,b)-Math.min(r,g,b)) / Math.max(r,g,b) };",
+"  });",
+"}",
+"",
+"// 2. 主体判定：暗部，或颜色够鲜明的区域",
+"const filled = cell => cell.lum < thresh",
+"                    || (cell.sat > 0.32 && cell.lum < thresh + 0.18);",
+"",
+"// 3. 坐标哈希随机：同一格每帧长同一朵花，视频不闪",
+"const hash = (x, y, s=0) => {",
+"  const n = Math.sin(x*127.1 + y*311.7 + s*74.7) * 43758.5453;",
+"  return n - Math.floor(n);",
+"};",
+"",
+"// 4. 逐格绘制：藤蔓连相邻主体格，叶顺亮度梯度，花占大格",
+"for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {",
+"  if (!filled(cells[y*cols+x])) continue;",
+"  if (mask[y*cols+x+1]) drawVine(cx, cy, cx+cw, cy);   // 沿格边走",
+"  if (hash(x, y, 33) < flowerRatio) drawFlower(cx, cy, cw*0.78);",
+"  else drawLeaf(cx, cy, cw*0.95, gradientAngle(x, y)); // 小叶按方向",
+"}",
+"",
+"// 5. 视频导出：canvas 录制，全程本地",
+"const stream = canvas.captureStream(30);",
+"const rec = new MediaRecorder(stream, { mimeType: 'video/webm' });",
+"rec.ondataavailable = e => chunks.push(e.data);",
+"rec.onstop = () => download(new Blob(chunks, {type:'video/webm'}));",
+"video.currentTime = 0; rec.start(); video.play();",
+"video.onended = () => rec.stop();",
+"",
+"// 6. 素材存储：IndexedDB，只存这台设备",
+"indexedDB.open('hua-wen-dian-ying', 1); // store: files {blob,name,kind}"
+].join("\n");
+$("algoPre").textContent = ALGO;
+$("copyCode").addEventListener("click", function(){
+  function done(){ setStatus("算法代码已复制。"); }
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(ALGO).then(done, function(){ fallback(); });
+  } else fallback();
+  function fallback(){
+    var ta = document.createElement("textarea");
+    ta.value = ALGO; document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand("copy"); done(); }
+    catch(e){ setStatus("复制失败，展开代码手动选吧。", true); }
+    ta.remove();
+  }
+});
+
+/* ---------- init ---------- */
+syncOutputs();
+drawThumbs();
+loadDemo();
+refreshLibrary();
+})();
+</script>
+</body>
+</html>
