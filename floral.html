@@ -118,7 +118,6 @@
   footer{color:var(--muted);font-size:12.5px;line-height:1.8;margin-top:26px;padding:0 2px}
   @media (max-width:900px){
     .layout{grid-template-columns:1fr}
-    .preview-col{order:-1}
     .wrap{padding:14px 12px 48px}
   }
 
@@ -131,7 +130,12 @@ header{padding:0 2px 34px;margin-bottom:36px;border-bottom:1px solid var(--line)
 h1{font-size:clamp(32px,4.6vw,46px);font-weight:600;letter-spacing:.08em;margin-bottom:14px}
 h1 .dot{color:var(--pink)}
 .sub{font-size:15.5px;line-height:2;color:var(--muted);max-width:620px;letter-spacing:.02em}
-.layout{grid-template-columns:330px 1fr;gap:34px}
+.layout{display:block}
+.controls-col{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start}
+.controls-col .panel+.panel{margin-top:0}
+.preview-col{margin-top:22px}
+.cut-status{font-size:13px;color:var(--green);line-height:1.8;margin:12px 2px 0;min-height:20px}
+.cut-status.err{color:#b03a3a}
 .panel,.stage{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:26px;box-shadow:none}
 .panel+.panel{margin-top:22px}
 .panel h2,.stage-head h2{font-size:16px;font-weight:600;letter-spacing:.14em;margin-bottom:8px}
@@ -162,14 +166,14 @@ select{border-radius:4px;background:#fffefa}
 .tag{letter-spacing:.1em}
 footer{margin-top:40px;padding-top:20px;border-top:1px solid var(--line);line-height:2;letter-spacing:.02em}
 a{color:var(--pink)}
-@media (max-width:900px){.layout{grid-template-columns:1fr}.wrap{padding:36px 16px 64px}header{margin-bottom:26px;padding-bottom:26px}.panel,.stage{padding:20px}}
+@media (max-width:900px){.controls-col{grid-template-columns:1fr}.wrap{padding:36px 16px 64px}header{margin-bottom:26px;padding-bottom:26px}.panel,.stage{padding:20px}}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <h1>风格转换器<span class="dot">。</span></h1>
-    <p class="sub">放入图片或视频，选一种样式。转换在浏览器里完成，文件不上传。藤蔓沿格边走，叶子顺明暗方向，花占大格。</p>
+    <p class="sub">放入图片或视频，选一种样式。默认只渲染人，背景留白。转换在浏览器里完成，文件不上传。</p>
   </header>
 
   <div class="layout">
@@ -190,7 +194,7 @@ a{color:var(--pink)}
 
       <section class="panel">
         <h2>二、选样式</h2>
-        <p class="hint">点一个，右边马上变。</p>
+        <p class="hint">点一个，最后的预览马上变。</p>
         <div class="styles" id="styles">
           <button class="style-card" type="button" data-style="real" aria-pressed="true">
             <canvas width="280" height="190"></canvas>
@@ -212,7 +216,20 @@ a{color:var(--pink)}
       </section>
 
       <section class="panel">
-        <h2>三、调整</h2>
+        <h2>三、抠图（可选）</h2>
+        <p class="hint">用 WebGPU 在浏览器本地识别人物，含衣服、头发、四肢。第一次要下载模型，约 110 MB，之后浏览器会缓存。没抠图时按主体近似，背景可能带上一点。</p>
+        <div class="row">
+          <button class="btn primary" id="cutBtn" type="button">开始抠图</button>
+          <button class="btn ghost" id="cutClearBtn" type="button">清除抠图</button>
+        </div>
+        <div class="checks">
+          <label class="check"><input type="checkbox" id="showMask"> 显示抠图范围</label>
+        </div>
+        <p class="cut-status" id="cutStatus" aria-live="polite">还没抠图。默认只渲染人，先按主体近似。</p>
+      </section>
+
+      <section class="panel">
+        <h2>四、调整</h2>
         <p class="hint">格子越小，纹理越细。视频也会更慢。</p>
         <div class="ctl">
           <label for="cell">纹理大小 <output id="cellOut">16 px</output></label>
@@ -230,7 +247,8 @@ a{color:var(--pink)}
         <div class="ctl">
           <label for="fillMode">填哪里</label>
           <select id="fillMode">
-            <option value="subject" selected>主体（暗处和彩色处）</option>
+            <option value="person" selected>只渲染人（背景不渲染）</option>
+            <option value="subject">主体（暗处和彩色处）</option>
             <option value="dark">只填暗处</option>
             <option value="all">全图</option>
           </select>
@@ -238,8 +256,8 @@ a{color:var(--pink)}
         <div class="ctl">
           <label for="bgMode">底图</label>
           <select id="bgMode">
-            <option value="fade" selected>原图淡底</option>
-            <option value="paper">米白纯底</option>
+            <option value="paper" selected>米白纯底（背景不渲染）</option>
+            <option value="fade">原图淡底</option>
             <option value="orig">原图全底</option>
           </select>
         </div>
@@ -261,7 +279,7 @@ a{color:var(--pink)}
     <div class="preview-col">
       <section class="stage">
         <div class="stage-head">
-          <h2 id="stageTitle">预览 · 示例</h2>
+          <h2 id="stageTitle">五、预览导出 · 示例</h2>
           <span class="stats" id="stats"></span>
         </div>
         <div class="canvas-box">
@@ -307,6 +325,9 @@ var state = {
   name: "示例",
   exporting: false,
   compare: false,
+  maskCanvas: null,      // image/demo person mask
+  videoMasks: [],        // [{t, canvas}] for video
+  cutting: false,
   raf: 0
 };
 var STYLE_NAMES = { real:"真实版", sakura:"樱花版", ascii:"ASCII 版", emoji:"Emoji 版" };
@@ -318,6 +339,7 @@ function params(){
     flower: +$("flower").value / 100,
     fillMode: $("fillMode").value,
     bgMode: $("bgMode").value,
+    personMask: currentMask(),
     vine: $("vine").checked,
     leaf: $("leaf").checked,
     bloom: $("bloom").checked
@@ -355,6 +377,7 @@ function sample(source, sw, sh, cols, rows){
 }
 function isFilled(cell, p){
   if (p.fillMode === "all") return cell.lum < 0.97;
+  if (p.fillMode === "person") return cell.lum < p.thresh || (cell.sat > 0.32 && cell.lum < p.thresh + 0.18);
   if (p.fillMode === "dark") return cell.lum < p.thresh;
   return cell.lum < p.thresh || (cell.sat > 0.32 && cell.lum < p.thresh + 0.18);
 }
@@ -539,7 +562,18 @@ function render(ctx, W, H, style, p, source, sw, sh){
 
   var filled = 0, i, x, y, idx;
   var mask = new Uint8Array(cols*rows);
-  for (i=0;i<cells.length;i++){ if (isFilled(cells[i],p)){ mask[i]=1; filled++; } }
+  var pm = null;
+  if (p.fillMode === "person" && p.personMask){
+    sampleCanvas.width = cols; sampleCanvas.height = rows;
+    var mc = sampleCanvas.getContext("2d", { willReadFrequently:true });
+    mc.clearRect(0,0,cols,rows);
+    mc.drawImage(p.personMask, 0, 0, cols, rows);
+    try { pm = mc.getImageData(0,0,cols,rows).data; } catch(e){ pm = null; }
+  }
+  for (i=0;i<cells.length;i++){
+    var on = pm ? (pm[i*4+3] > 90 || pm[i*4] > 90) : isFilled(cells[i],p);
+    if (on){ mask[i]=1; filled++; }
+  }
 
   if (style === "ascii"){
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
@@ -548,7 +582,7 @@ function render(ctx, W, H, style, p, source, sw, sh){
       idx = y*cols+x; var c = cells[idx];
       var t = clamp(1 - c.lum, 0, 1);
       var chIdx = Math.min(ASCII_RAMP.length-1, Math.floor(t*ASCII_RAMP.length));
-      if (chIdx === 0) continue;
+      if (chIdx === 0 || !mask[idx]) continue;
       var dk = 0.55;
       ctx.fillStyle = rgb(c.r*dk+30, c.g*dk+24, c.b*dk+26);
       ctx.fillText(ASCII_RAMP[chIdx], (x+0.5)*cw, (y+0.5)*ch);
@@ -683,6 +717,17 @@ function drawPreview(){
   var t0 = performance.now();
   var res = render(vctx, view.width, view.height, state.style, params(), state.source, state.sw, state.sh);
   var ms = Math.max(1, Math.round(performance.now()-t0));
+  if ($("showMask").checked){
+    var m = currentMask();
+    if (m){
+      var tint = document.createElement("canvas"); tint.width=view.width; tint.height=view.height;
+      var tc = tint.getContext("2d");
+      tc.drawImage(m,0,0,view.width,view.height);
+      tc.globalCompositeOperation="source-in";
+      tc.fillStyle="rgba(198,93,123,0.45)"; tc.fillRect(0,0,view.width,view.height);
+      vctx.drawImage(tint,0,0);
+    }
+  }
   var pct = res.total ? Math.round(res.filled/res.total*100) : 0;
   $("stats").textContent = view.width+"×"+view.height+" · 覆盖 "+pct+"% · 单帧 "+ms+" ms";
 }
@@ -691,7 +736,7 @@ function setStatus(msg, err){
 }
 function refreshChrome(){
   $("badge").textContent = STYLE_NAMES[state.style];
-  $("stageTitle").textContent = "预览 · " + state.name;
+  $("stageTitle").textContent = "五、预览导出 · " + state.name;
   $("transport").className = "transport" + (state.kind==="video" ? " on" : "");
   $("exportBtn").textContent = state.kind==="video" ? "导出 WebM 视频" : "导出 PNG 图片";
   document.querySelectorAll(".style-card").forEach(function(card){
@@ -699,7 +744,7 @@ function refreshChrome(){
   });
 }
 function loadDemo(){
-  stopVideoLoop();
+  stopVideoLoop(); clearMask(true);
   state.kind="demo"; state.source=demoCanvas; state.sw=960; state.sh=640; state.name="示例";
   fitCanvas(); refreshChrome(); drawPreview();
   setStatus("这是示例。上传图片或视频后，会换成你的文件。");
@@ -709,7 +754,7 @@ function loadDemo(){
 function drawThumbs(){
   var cellByStyle = { real:26, sakura:26, ascii:30, emoji:46 };
   document.querySelectorAll(".style-card").forEach(function(card){
-    var p = params(); p.cell = cellByStyle[card.dataset.style] || 26;
+    var p = params(); p.cell = cellByStyle[card.dataset.style] || 26; p.fillMode="subject"; p.personMask=null; p.bgMode="fade";
     var c = card.querySelector("canvas");
     render(c.getContext("2d"), c.width, c.height, card.dataset.style, p, demoCanvas, 960, 640);
   });
@@ -786,6 +831,7 @@ function refreshLibrary(){
 /* ---------- loading user files ---------- */
 var currentURL = null;
 function loadBlob(blob, name){
+  clearMask(true);
   if (currentURL) URL.revokeObjectURL(currentURL);
   currentURL = URL.createObjectURL(blob);
   stopVideoLoop();
@@ -958,6 +1004,138 @@ compareBtn.addEventListener("pointerdown", compareOn);
 window.addEventListener("pointerup", compareOff);
 compareBtn.addEventListener("pointerleave", compareOff);
 
+
+/* ---------- cutout: person segmentation, WebGPU first ---------- */
+function currentMask(){
+  if (state.kind === "video" && state.videoMasks.length){
+    var t = video.currentTime || 0, best = state.videoMasks[0], bd = 1e9;
+    state.videoMasks.forEach(function(m){
+      var d = Math.abs(m.t - t);
+      if (d < bd){ bd = d; best = m; }
+    });
+    return best.canvas;
+  }
+  return state.maskCanvas;
+}
+function setCutStatus(msg, err){
+  var el = $("cutStatus"); el.textContent = msg || "";
+  el.className = "cut-status" + (err ? " err" : "");
+}
+function clearMask(silent){
+  state.maskCanvas = null; state.videoMasks = [];
+  if (!silent) setCutStatus("抠图已清除。默认只渲染人，先按主体近似。");
+  else setCutStatus("还没抠图。默认只渲染人，先按主体近似。");
+}
+var segmenterPromise = null, segmenterDevice = "";
+function loadSegmenter(){
+  if (segmenterPromise) return segmenterPromise;
+  segmenterPromise = (async function(){
+    var mod = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2");
+    var hasGPU = false;
+    try { hasGPU = !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch(e){}
+    if (hasGPU){
+      try {
+        var seg = await mod.pipeline("image-segmentation", "Xenova/segformer_b2_clothes",
+          { device:"webgpu", dtype:"fp32" });
+        segmenterDevice = "WebGPU";
+        return seg;
+      } catch(e){ /* fall through to WASM */ }
+    }
+    segmenterDevice = "WASM（CPU）";
+    return mod.pipeline("image-segmentation", "Xenova/segformer_b2_clothes", { dtype:"q8" });
+  })();
+  segmenterPromise.catch(function(){ segmenterPromise = null; });
+  return segmenterPromise;
+}
+function segmentsToMask(segments){
+  var w = 0, h = 0;
+  segments.forEach(function(sg){ w = sg.mask.width; h = sg.mask.height; });
+  if (!w) return null;
+  var c = document.createElement("canvas"); c.width = w; c.height = h;
+  var ctx = c.getContext("2d");
+  var img = ctx.createImageData(w, h);
+  segments.forEach(function(sg){
+    if (/background/i.test(sg.label)) return;
+    var d = sg.mask.data, ch = sg.mask.channels || 1;
+    for (var i=0;i<w*h;i++){
+      if (d[i*ch] > 0){ img.data[i*4]=255; img.data[i*4+1]=255; img.data[i*4+2]=255; img.data[i*4+3]=255; }
+    }
+  });
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+function canvasToURL(c){
+  return new Promise(function(resolve){
+    c.toBlob(function(b){ resolve(URL.createObjectURL(b)); }, "image/png");
+  });
+}
+async function segmentCanvas(srcCanvas){
+  var seg = await loadSegmenter();
+  var url = await canvasToURL(srcCanvas);
+  try {
+    var out = await seg(url);
+    return segmentsToMask(out);
+  } finally { URL.revokeObjectURL(url); }
+}
+function frameCanvas(w, h){
+  var c = document.createElement("canvas");
+  var scale = Math.min(1, 768 / Math.max(w, h));
+  c.width = Math.round(w*scale); c.height = Math.round(h*scale);
+  c.getContext("2d").drawImage(state.source, 0, 0, state.sw, state.sh, 0, 0, c.width, c.height);
+  return c;
+}
+function seekTo(t){
+  return new Promise(function(resolve){
+    var done = false;
+    function fin(){ if (!done){ done = true; video.removeEventListener("seeked", fin); resolve(); } }
+    video.addEventListener("seeked", fin);
+    video.currentTime = t;
+    setTimeout(fin, 1500);
+  });
+}
+async function runCutout(){
+  if (state.cutting || !state.source) return;
+  state.cutting = true;
+  $("cutBtn").disabled = true;
+  var hasGPU = false;
+  try { hasGPU = !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch(e){}
+  setCutStatus(hasGPU ? "正在加载模型（WebGPU，第一次约 110 MB）…"
+                       : "这个浏览器没有 WebGPU，改用 WASM 在 CPU 上跑，会慢一些。正在加载模型…");
+  try {
+    if (state.kind === "video"){
+      var dur = video.duration || 0;
+      var step = Math.max(0.5, dur / 90);
+      var times = [];
+      for (var t=0; t<dur; t+=step) times.push(t);
+      if (!times.length) times = [0];
+      var wasPaused = video.paused, backTo = video.currentTime;
+      stopVideoLoop();
+      state.videoMasks = [];
+      for (var i=0;i<times.length;i++){
+        await seekTo(Math.min(times[i], Math.max(0, dur-0.05)));
+        var mask = await segmentCanvas(frameCanvas(state.sw, state.sh));
+        if (mask) state.videoMasks.push({ t:times[i], canvas:mask });
+        setCutStatus("抠图中（" + segmenterDevice + "）" + (i+1) + " / " + times.length + " 帧…");
+      }
+      await seekTo(backTo);
+      if (!state.videoMasks.length) throw new Error("没识别到人");
+      setCutStatus("抠图完成（" + segmenterDevice + "），共 " + state.videoMasks.length + " 帧掩码。只渲染人，背景留白。");
+    } else {
+      var m = await segmentCanvas(frameCanvas(state.sw, state.sh));
+      if (!m) throw new Error("没识别到人");
+      state.maskCanvas = m;
+      setCutStatus("抠图完成（" + segmenterDevice + "）。只渲染人，背景留白。勾上「显示抠图范围」能看粉色覆盖。");
+    }
+    if ($("fillMode").value !== "person") $("fillMode").value = "person";
+    drawPreview();
+  } catch(e){
+    setCutStatus("抠图没成功：" + (e && e.message ? e.message : e) + "。先按主体近似渲染，换 Chrome 或 Edge 再试。", true);
+  } finally {
+    state.cutting = false;
+    $("cutBtn").disabled = false;
+  }
+}
+
 /* ---------- wiring ---------- */
 $("pickBtn").addEventListener("click", function(){ $("fileInput").click(); });
 $("fileInput").addEventListener("change", function(){
@@ -976,6 +1154,9 @@ drop.addEventListener("drop", function(e){
   handleFile(f);
 });
 $("demoBtn").addEventListener("click", loadDemo);
+$("cutBtn").addEventListener("click", runCutout);
+$("cutClearBtn").addEventListener("click", function(){ clearMask(false); drawPreview(); });
+$("showMask").addEventListener("change", function(){ if (state.kind !== "video" || video.paused) drawPreview(); });
 
 document.querySelectorAll(".style-card").forEach(function(card){
   card.addEventListener("click", function(){
