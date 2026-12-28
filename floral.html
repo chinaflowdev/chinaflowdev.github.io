@@ -283,7 +283,13 @@ a{color:var(--pink)}
 
       <section class="panel">
         <h2>三、抠图（可选）</h2>
-        <p class="hint">用 WebGPU 在浏览器本地识别人物，含衣服、头发、四肢。第一次要下载模型，约 110 MB，之后浏览器会缓存。没选 WebGPU 抠图时，图片和视频都自动用算法抠图：视频抽帧算人物掩码，帧间套用，预览和导出都一样。</p>
+        <p class="hint">三选一，默认本地。WebGPU 在浏览器本地识别人物，含衣服、头发、四肢，第一次要下载模型约 110 MB，之后浏览器会缓存。算法也在本地，不下模型。第三方把图片或视频帧上传云端处理。</p>
+        <div class="checks" role="radiogroup" aria-label="抠图方式">
+          <label class="check"><input type="radio" name="cutMethod" value="webgpu" checked> WebGPU 本地</label>
+          <label class="check"><input type="radio" name="cutMethod" value="algo"> 算法本地</label>
+          <label class="check"><input type="radio" name="cutMethod" value="cloud"> 第三方云端</label>
+        </div>
+        <p class="note" id="cloudWarn" hidden>选了第三方：点开始抠图后，图片或视频抽出的帧会上传到云端服务器处理，掩码传回浏览器。不选第三方，文件不上传。</p>
         <div class="row">
           <button class="btn primary" id="cutBtn" type="button">开始抠图</button>
           <button class="btn ghost" id="cutClearBtn" type="button">清除抠图</button>
@@ -1803,10 +1809,133 @@ function seekTo(t){
     setTimeout(fin, 1500);
   });
 }
+function cutMethod(){
+  var r = document.querySelector('input[name="cutMethod"]:checked');
+  return r ? r.value : "webgpu";
+}
+var CLOUD_SEG_URL = "https://your-workspace--floral-seg-web-seg-web.us-east.modal.run/segment";
+function canvasToB64(c){
+  return new Promise(function(resolve){
+    c.toBlob(function(b){
+      var fr = new FileReader();
+      fr.onload = function(){ resolve(String(fr.result).split(",")[1]); };
+      fr.readAsDataURL(b);
+    }, "image/jpeg", 0.85);
+  });
+}
+function b64ToMaskCanvas(b64){
+  return new Promise(function(resolve, reject){
+    var im = new Image();
+    im.onload = function(){
+      var c = document.createElement("canvas"); c.width = im.width; c.height = im.height;
+      var ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(im, 0, 0);
+      var img = ctx.getImageData(0, 0, c.width, c.height), d = img.data;
+      for (var i = 0; i < c.width * c.height; i++){
+        var on = d[i*4] > 90;
+        d[i*4]=255; d[i*4+1]=255; d[i*4+2]=255; d[i*4+3]= on ? 255 : 0;
+      }
+      ctx.putImageData(img, 0, 0);
+      resolve(c);
+    };
+    im.onerror = reject;
+    im.src = "data:image/png;base64," + b64;
+  });
+}
+async function cloudSegment(canvases){
+  var images = [];
+  for (var i = 0; i < canvases.length; i++) images.push(await canvasToB64(canvases[i]));
+  var ctrl = new AbortController();
+  var timer = setTimeout(function(){ ctrl.abort(); }, 240000);
+  try {
+    var res = await fetch(CLOUD_SEG_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ images: images }),
+      signal: ctrl.signal
+    });
+    if (!res.ok) throw new Error("云端返回 " + res.status);
+    var data = await res.json();
+    if (!data.masks || data.masks.length !== canvases.length) throw new Error("云端没返回掩码");
+    var out = [];
+    for (var j = 0; j < data.masks.length; j++) out.push(await b64ToMaskCanvas(data.masks[j]));
+    return out;
+  } finally { clearTimeout(timer); }
+}
+async function runCutoutFrames(makeMask, label){
+  // shared image/video frame loop for algo + cloud
+  if (state.kind === "video"){
+    var dur = video.duration || 0;
+    var step = Math.max(0.5, dur / 90);
+    var times = [];
+    for (var t = 0; t < dur; t += step) times.push(t);
+    if (!times.length) times = [0];
+    var backTo = video.currentTime;
+    stopVideoLoop();
+    var frames = [];
+    for (var i = 0; i < times.length; i++){
+      await seekTo(Math.min(times[i], Math.max(0, dur - 0.05)));
+      frames.push(frameCanvas(state.sw, state.sh));
+    }
+    var masks = await makeMask(frames, times);
+    state.videoMasks = [];
+    masks.forEach(function(mask, i){
+      if (mask) state.videoMasks.push({ t: times[i], canvas: mask, span: step/2 + 0.06, label: label });
+    });
+    await seekTo(backTo);
+    if (!state.videoMasks.length) throw new Error("没识别到人");
+    setCutStatus("抠图完成（" + label + "），共 " + state.videoMasks.length + " 帧掩码。");
+  } else {
+    var ms = await makeMask([frameCanvas(state.sw, state.sh)], [0]);
+    if (!ms[0]) throw new Error("没识别到人");
+    state.maskCanvas = ms[0]; state.maskLabel = label;
+    setCutStatus("抠图完成（" + label + "）。勾上「显示抠图范围」能看粉色覆盖。");
+  }
+}
+async function runAlgoCutout(){
+  setCutStatus("算法抠图中（本地）…");
+  await runCutoutFrames(async function(frames){
+    // algoMaskCanvas reads state.source at current seek position; for video
+    // frames were captured already, so recompute per captured frame canvas
+    return frames.map(function(f){
+      var keep = state.source, ksw = state.sw, ksh = state.sh;
+      state.source = f; state.sw = f.width; state.sh = f.height;
+      try { return algoMaskCanvas(560, 0); }
+      finally { state.source = keep; state.sw = ksw; state.sh = ksh; }
+    });
+  }, "算法抠图");
+}
+async function runCloudCutout(){
+  setCutStatus("上传云端抠图中，第一次云端启动慢，可能等一分钟…");
+  await runCutoutFrames(async function(frames){
+    var masks = [];
+    for (var i = 0; i < frames.length; i += 15){
+      setCutStatus("云端抠图中 " + Math.min(i + 15, frames.length) + " / " + frames.length + " 帧…");
+      masks = masks.concat(await cloudSegment(frames.slice(i, i + 15)));
+    }
+    return masks;
+  }, "第三方云端抠图");
+}
 async function runCutout(){
   if (state.cutting || autoTrack.running || state.exporting || !state.source) return;
   state.cutting = true;
   $("cutBtn").disabled = true;
+  var method = cutMethod();
+  if (method !== "webgpu"){
+    try {
+      if (method === "cloud") await runCloudCutout(); else await runAlgoCutout();
+      resetEditState();
+      if ($("fillMode").value !== "person") $("fillMode").value = "person";
+      markDirty("抠图完成。点预览区的「渲染」看效果。");
+    } catch(e){
+      setCutStatus((method === "cloud" ? "第三方云端抠图没成功：" : "算法抠图没成功：") +
+        (e && e.message ? e.message : e) + "。回本地：选 WebGPU 本地或算法本地再点开始抠图。", true);
+    } finally {
+      state.cutting = false;
+      $("cutBtn").disabled = false;
+    }
+    return;
+  }
   var hasGPU = false;
   try { hasGPU = !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch(e){}
   setCutStatus(hasGPU ? "正在加载模型（WebGPU，第一次约 110 MB）…"
@@ -3716,6 +3845,9 @@ $("invertBtn").addEventListener("click", function(){
   setStatus(state.invert?"已反选，渲染好了。":"已切回填人物，渲染好了。");
 });
 $("cutBtn").addEventListener("click", runCutout);
+document.querySelectorAll('input[name="cutMethod"]').forEach(function(r){
+  r.addEventListener("change", function(){ $("cloudWarn").hidden = cutMethod() !== "cloud"; });
+});
 $("cutClearBtn").addEventListener("click", function(){ clearMask(false); markDirty("抠图已清除。点「渲染」看效果。"); });
 $("showMask").addEventListener("change", function(){ markDirty("点「渲染」看效果。"); });
 bindEdit();
