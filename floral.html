@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light">
 <link rel="icon" href="data:,">
-<title>花纹电影管线 · Floral Film Pipeline</title>
-<meta name="description" content="Upload an image or video and convert it locally in your browser into floral, sakura, ASCII or emoji patterns. Nothing leaves your device.">
+<title>风格转换器 · Style Converter</title>
+<meta name="description" content="把图片或视频换成花纹、樱花、ASCII 或 Emoji 样式。文件只留在你的浏览器里。">
 <link rel="canonical" href="https://chinaflowdev.github.io/floral.html">
-<meta property="og:title" content="花纹电影管线 · Floral Film Pipeline">
-<meta property="og:description" content="Local floral pattern conversion for images and video, in your browser.">
+<meta property="og:title" content="风格转换器 · Style Converter">
+<meta property="og:description" content="图片和视频的风格转换，在浏览器本地完成。">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://chinaflowdev.github.io/floral.html">
 <meta name="twitter:card" content="summary">
@@ -115,16 +115,6 @@
   .tag.work{background:var(--pink-soft);color:var(--pink)}
   .lib-item button{min-height:36px;padding:4px 12px;font-size:13px}
   .empty{color:var(--muted);font-size:13px;line-height:1.7;margin:0}
-  /* code */
-  details.code{margin-top:20px;background:#2c2620;color:#f0e7d8;border-radius:16px;padding:6px 20px}
-  details.code summary{cursor:pointer;font-family:"Songti SC","Noto Serif SC",serif;font-size:16px;padding:14px 0;min-height:40px}
-  details.code p{color:#cbbfa9;font-size:13.5px;line-height:1.75;margin:0 0 12px}
-  details.code pre{
-    font-size:12.5px;line-height:1.65;margin:0 0 16px;
-    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-    white-space:pre-wrap;word-break:break-word;
-  }
-  details.code .btn{margin-bottom:18px;background:transparent;color:#f0e7d8;border-color:#5a5044}
   footer{color:var(--muted);font-size:12.5px;line-height:1.8;margin-top:26px;padding:0 2px}
   @media (max-width:900px){
     .layout{grid-template-columns:1fr}
@@ -132,91 +122,117 @@
     .wrap{padding:14px 12px 48px}
   }
 
-/* elegant refinement */
-body{background:#fbf7f0}
-.wrap{max-width:1180px;padding:44px 24px 72px}
-header{padding:12px 2px 30px;border-bottom:1px solid #e9dfd0;margin-bottom:30px}
-h1{font-size:clamp(30px,4.5vw,44px);font-weight:600;letter-spacing:.06em}
-.sub{font-size:15.5px;line-height:1.9;color:#857763}
-.layout{gap:28px}
-.panel,.stage{background:#fffdf9;border:1px solid #ece1d1;border-radius:6px;padding:24px;box-shadow:none}
-.panel h2,.stage-head h2{font-weight:600;letter-spacing:.05em}
-.btn{border-radius:999px;padding:8px 20px;font-weight:500}
-.style-card{border-radius:6px;border-width:1px}
-.style-card[aria-pressed="true"]{border-color:#d98aa5;box-shadow:0 0 0 1px #d98aa5 inset}
-.drop{border-radius:6px;border-color:#ddcdb4}
-.canvas-box{border-radius:6px}
-a{color:#c65d7b}
+
+/* 风格转换器 · 版式 */
+:root{--paper:#fbf8f1;--card:#fffefa;--ink:#2b2620;--muted:#8a7d6b;--line:#e9dfcf;--pink:#c65d7b;--pink-soft:#f7e8ec;--green:#51684f}
+body{background:var(--paper);font-size:15px;line-height:1.75;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1120px;padding:56px 28px 80px}
+header{padding:0 2px 34px;margin-bottom:36px;border-bottom:1px solid var(--line)}
+h1{font-size:clamp(32px,4.6vw,46px);font-weight:600;letter-spacing:.08em;margin-bottom:14px}
+h1 .dot{color:var(--pink)}
+.sub{font-size:15.5px;line-height:2;color:var(--muted);max-width:620px;letter-spacing:.02em}
+.layout{grid-template-columns:330px 1fr;gap:34px}
+.panel,.stage{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:26px;box-shadow:none}
+.panel+.panel{margin-top:22px}
+.panel h2,.stage-head h2{font-size:16px;font-weight:600;letter-spacing:.14em;margin-bottom:8px}
+.panel .hint{font-size:13px;line-height:1.85;color:var(--muted);margin-bottom:18px}
+.drop{border:1px dashed #d8c8ac;border-radius:4px;background:#fdfaf4;padding:28px 16px}
+.drop .big{font-family:"Songti SC","Noto Serif SC",serif;font-size:16px;font-weight:600;letter-spacing:.1em}
+.drop .small{line-height:1.85}
+.btn{border-radius:999px;padding:8px 20px;font-weight:500;letter-spacing:.04em;background:transparent}
+.btn.primary{background:var(--ink);border-color:var(--ink);color:#fdfaf4}
+.btn.primary:hover{background:#453b31}
+.btn.pink{background:var(--pink);border-color:var(--pink)}
+.styles{gap:12px}
+.style-card{border:1px solid var(--line);border-radius:4px;padding:10px;background:#fffefa;transition:border-color .18s}
+.style-card:hover{border-color:#d9b7c2}
+.style-card canvas{border-radius:2px}
+.style-card .name{font-family:"Songti SC","Noto Serif SC",serif;font-weight:600;letter-spacing:.12em;margin-top:10px}
+.style-card .desc{line-height:1.7}
+.style-card[aria-pressed="true"]{border-color:var(--pink);box-shadow:inset 0 0 0 1px var(--pink)}
+.ctl{margin:18px 0}
+.ctl label{font-weight:500;letter-spacing:.06em}
+select{border-radius:4px;background:#fffefa}
+.check{border-radius:999px;background:transparent;padding:7px 16px}
+.stage{padding:26px}
+.stage-head{margin-bottom:16px}
+.canvas-box{border-radius:4px;background:#f4eee1}
+.badge{border-radius:999px;letter-spacing:.14em;padding:5px 14px}
+.lib-item{border-radius:4px;background:#fffefa}
+.tag{letter-spacing:.1em}
+footer{margin-top:40px;padding-top:20px;border-top:1px solid var(--line);line-height:2;letter-spacing:.02em}
+a{color:var(--pink)}
+@media (max-width:900px){.layout{grid-template-columns:1fr}.wrap{padding:36px 16px 64px}header{margin-bottom:26px;padding-bottom:26px}.panel,.stage{padding:20px}}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <h1>花纹电影管线<span class="dot">。</span></h1>
-    <p class="sub">上传一张图片或一段视频，选一种花纹素材，<b>全部在本机浏览器里转换</b>——文件存在这台设备的浏览器存储中，不经过任何服务器。藤蔓沿格边走，叶子顺着明暗方向，花占大格。</p>
+    <h1>风格转换器<span class="dot">。</span></h1>
+    <p class="sub">放入图片或视频，选一种样式。转换在浏览器里完成，文件不上传。藤蔓沿格边走，叶子顺明暗方向，花占大格。</p>
   </header>
 
   <div class="layout">
     <div class="controls-col">
       <section class="panel">
-        <h2>1 · 放入素材</h2>
-        <p class="hint">图片或视频都可以。文件会存进浏览器本地库，下次打开还在。</p>
+        <h2>一、放入文件</h2>
+        <p class="hint">图片、视频都可以。文件存在浏览器里，下次打开还在。</p>
         <div class="drop" id="drop">
-          <p class="big">把图片或视频拖到这里</p>
-          <p class="small">支持 JPG / PNG / WebP / MP4 / WebM / MOV（浏览器能播的格式）</p>
+          <p class="big">拖到这里</p>
+          <p class="small">JPG、PNG、WebP、MP4、WebM、MOV。浏览器能打开的就能用。</p>
           <button class="btn primary" id="pickBtn" type="button">选择文件</button>
           <input type="file" id="fileInput" accept="image/*,video/*" hidden>
         </div>
         <div class="row" style="margin-top:12px">
-          <button class="btn ghost" id="demoBtn" type="button">用示例画面试试</button>
+          <button class="btn ghost" id="demoBtn" type="button">先看示例</button>
         </div>
       </section>
 
       <section class="panel">
-        <h2>2 · 选花纹素材</h2>
-        <p class="hint">四种素材，点选即换，预览实时重绘。</p>
+        <h2>二、选样式</h2>
+        <p class="hint">点一个，右边马上变。</p>
         <div class="styles" id="styles">
           <button class="style-card" type="button" data-style="real" aria-pressed="true">
             <canvas width="280" height="190"></canvas>
-            <p class="name">真实版</p><p class="desc">带光泽与露珠的花瓣、叶脉、粗藤</p>
+            <p class="name">真实版</p><p class="desc">花瓣带光泽，叶子有叶脉</p>
           </button>
           <button class="style-card" type="button" data-style="sakura" aria-pressed="false">
             <canvas width="280" height="190"></canvas>
-            <p class="name">樱花版</p><p class="desc">粉色五瓣樱花，手绘平涂</p>
+            <p class="name">樱花版</p><p class="desc">粉色五瓣花</p>
           </button>
           <button class="style-card" type="button" data-style="ascii" aria-pressed="false">
             <canvas width="280" height="190"></canvas>
-            <p class="name">ASCII 版</p><p class="desc">字符按明暗排布的字符画</p>
+            <p class="name">ASCII 版</p><p class="desc">字符按明暗排</p>
           </button>
           <button class="style-card" type="button" data-style="emoji" aria-pressed="false">
             <canvas width="280" height="190"></canvas>
-            <p class="name">Emoji 版</p><p class="desc">🌸🍃🌺 按颜色与明暗拼贴</p>
+            <p class="name">Emoji 版</p><p class="desc">用 🌸🍃 拼</p>
           </button>
         </div>
       </section>
 
       <section class="panel">
-        <h2>3 · 调算法</h2>
-        <p class="hint">格子越小花纹越细，视频转换也越吃性能。</p>
+        <h2>三、调整</h2>
+        <p class="hint">格子越小，纹理越细。视频也会更慢。</p>
         <div class="ctl">
-          <label for="cell">花纹大小 <output id="cellOut">16 px</output></label>
+          <label for="cell">纹理大小 <output id="cellOut">16 px</output></label>
           <input type="range" id="cell" min="8" max="36" step="1" value="16">
         </div>
         <div class="ctl">
-          <label for="thresh">填充范围 <output id="threshOut">62%</output></label>
+          <label for="thresh">铺多满 <output id="threshOut">62%</output></label>
           <input type="range" id="thresh" min="25" max="92" step="1" value="62">
-          <p class="note">往右拉，花纹铺得越满；往左拉，只填最暗的主体。</p>
+          <p class="note">往右铺得更满，往左只填暗处。</p>
         </div>
         <div class="ctl">
-          <label for="flower">花的比例 <output id="flowerOut">38%</output></label>
+          <label for="flower">花占多少 <output id="flowerOut">38%</output></label>
           <input type="range" id="flower" min="0" max="80" step="1" value="38">
         </div>
         <div class="ctl">
           <label for="fillMode">填哪里</label>
           <select id="fillMode">
-            <option value="subject" selected>主体（暗部 + 彩色区域）</option>
-            <option value="dark">仅暗部</option>
-            <option value="all">全图铺满</option>
+            <option value="subject" selected>主体（暗处和彩色处）</option>
+            <option value="dark">只填暗处</option>
+            <option value="all">全图</option>
           </select>
         </div>
         <div class="ctl">
@@ -235,17 +251,17 @@ a{color:#c65d7b}
       </section>
 
       <section class="panel">
-        <h2>本地素材库</h2>
-        <p class="hint">存在这台设备的浏览器 IndexedDB 里。清浏览器数据会一并清掉。</p>
+        <h2>本地文件</h2>
+        <p class="hint">存在浏览器的 IndexedDB 里。清浏览器数据时会一起删掉。</p>
         <ul class="lib-list" id="libList"></ul>
-        <p class="empty" id="libEmpty">还没有存过文件。上传后会出现在这里，作品导出后也会存一份。</p>
+        <p class="empty" id="libEmpty">还没有文件。上传的文件和导出的作品会放在这里。</p>
       </section>
     </div>
 
     <div class="preview-col">
       <section class="stage">
         <div class="stage-head">
-          <h2 id="stageTitle">预览 · 示例画面</h2>
+          <h2 id="stageTitle">预览 · 示例</h2>
           <span class="stats" id="stats"></span>
         </div>
         <div class="canvas-box">
@@ -271,7 +287,7 @@ a{color:#c65d7b}
     </div>
   </div>
 
-  <footer>转换、存储、导出都在你的浏览器里完成。视频导出为 WebM（VP9/VP8），带原声（浏览器支持时）；图片导出为 PNG。长视频请耐心等它播完一遍，导出速度与播放速度相同。</footer>
+  <footer>图片导出 PNG。视频导出 WebM，带原声（浏览器支持时）。导出视频要从头播一遍，用的时间跟原视频差不多。</footer>
 </div>
 
 <video id="srcVideo" playsinline muted loop style="display:none"></video>
@@ -288,7 +304,7 @@ var state = {
   kind: "demo",            // demo | image | video
   source: null,            // drawable
   sw: 960, sh: 640,
-  name: "示例画面",
+  name: "示例",
   exporting: false,
   compare: false,
   raf: 0
@@ -647,7 +663,7 @@ function drawPreview(){
   var res = render(vctx, view.width, view.height, state.style, params(), state.source, state.sw, state.sh);
   var ms = Math.max(1, Math.round(performance.now()-t0));
   var pct = res.total ? Math.round(res.filled/res.total*100) : 0;
-  $("stats").textContent = view.width+"×"+view.height+" · 花纹覆盖 "+pct+"% · 单帧 "+ms+" ms";
+  $("stats").textContent = view.width+"×"+view.height+" · 覆盖 "+pct+"% · 单帧 "+ms+" ms";
 }
 function setStatus(msg, err){
   var s = $("status"); s.textContent = msg || ""; s.className = "status" + (err?" err":"");
@@ -663,9 +679,9 @@ function refreshChrome(){
 }
 function loadDemo(){
   stopVideoLoop();
-  state.kind="demo"; state.source=demoCanvas; state.sw=960; state.sh=640; state.name="示例画面";
+  state.kind="demo"; state.source=demoCanvas; state.sw=960; state.sh=640; state.name="示例";
   fitCanvas(); refreshChrome(); drawPreview();
-  setStatus("这是示例画面。上传你自己的图片或视频，就会换成你的素材。");
+  setStatus("这是示例。上传图片或视频后，会换成你的文件。");
 }
 
 /* ---------- style thumbnails ---------- */
@@ -784,7 +800,7 @@ function handleFile(file){
   }
   loadBlob(file, file.name);
   saveToLibrary(file, file.name, "source");
-  setStatus("已存进本地素材库，正在转换预览……");
+  setStatus("已存到本地，正在生成预览。");
 }
 
 /* ---------- video transport ---------- */
@@ -832,7 +848,7 @@ function downloadBlob(blob, filename){
   setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000);
 }
 function baseName(){
-  return state.name.replace(/\.[^.]+$/, "") || "花纹";
+  return state.name.replace(/\.[^.]+$/, "") || "风格转换";
 }
 function exportPNG(){
   var scale = Math.min(2, 1920/state.sw);
@@ -895,7 +911,7 @@ function exportVideo(){
         drawPreview(); updateTime();
         var d = video.duration || 1;
         $("progressBar").style.width = Math.min(100, video.currentTime/d*100) + "%";
-        setStatus("正在本地转换导出…… " + Math.round(video.currentTime/d*100) + "%（播完自动保存，别切走页面）");
+        setStatus("正在导出 " + Math.round(video.currentTime/d*100) + "%。播完自动保存，先别切走页面。");
         if (!video.ended) requestAnimationFrame(tick);
       })();
     }).catch(function(){
