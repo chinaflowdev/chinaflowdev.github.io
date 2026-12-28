@@ -1342,8 +1342,12 @@ drop.addEventListener("drop", function(e){
 });
 $("demoBtn").addEventListener("click", loadDemo);
 $("invertBtn").addEventListener("click", function(){
-  state.invert=!state.invert; syncInvertBtn(); refreshChrome();
-  markDirty(state.invert?"已反选。点「渲染」看效果。":"已切回填人物。点「渲染」看效果。");
+  state.invert=!state.invert; syncInvertBtn();
+  if (!state.source){ refreshChrome(); setStatus("先放入图片或视频。", true); return; }
+  state.rendered=true; state.compare=false;
+  refreshChrome();
+  drawPreview();
+  setStatus(state.invert?"已反选，渲染好了。":"已切回填人物，渲染好了。");
 });
 $("cutBtn").addEventListener("click", runCutout);
 $("cutClearBtn").addEventListener("click", function(){ clearMask(false); markDirty("抠图已清除。点「渲染」看效果。"); });
