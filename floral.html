@@ -202,6 +202,8 @@ a{color:var(--pink)}
 .verify-error.on{display:block}
 .verify-actions{display:flex;gap:10px;margin-top:20px}
 .verify-actions .btn{flex:1}
+.edit-canvas{width:100%;height:auto;display:block;border-radius:4px;border:1px solid var(--line);background:#f4eee1;touch-action:none;cursor:crosshair}
+.brush-row .btn[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fdfaf4}
 @media (max-width:520px){.verify-dialog{padding:22px}.verify-actions{flex-direction:column-reverse}}
 </style>
 </head>
@@ -251,7 +253,40 @@ a{color:var(--pink)}
       </section>
 
       <section class="panel">
-        <h2>四、调整</h2>
+        <h2>四、调整抠图（可选）</h2>
+        <p class="hint">粉色是人物范围。画笔涂抹增删，容差重算算法抠图，膨胀收缩改边缘粗细，羽化让边缘过渡。图片直接改，视频改当前帧，可应用到全部帧。改完点预览区的「渲染」。</p>
+        <canvas class="edit-canvas" id="editCanvas" width="640" height="420"></canvas>
+        <div class="row brush-row" style="margin-top:12px">
+          <button class="btn" id="brushAdd" type="button" aria-pressed="true">画笔加</button>
+          <button class="btn" id="brushErase" type="button" aria-pressed="false">擦除</button>
+          <button class="btn ghost" id="editLoadBtn" type="button">载入当前帧</button>
+        </div>
+        <div class="ctl">
+          <label for="brushSize">笔刷大小 <output id="brushSizeOut">36 px</output></label>
+          <input type="range" id="brushSize" min="6" max="120" step="2" value="36">
+        </div>
+        <div class="ctl">
+          <label for="tolerance">容差 <output id="toleranceOut">50</output></label>
+          <input type="range" id="tolerance" min="0" max="100" step="1" value="50">
+          <p class="note">往右认得更宽，往左更严。动它会用算法抠图重算当前帧，画笔涂抹保留。</p>
+        </div>
+        <div class="ctl">
+          <label for="expand">膨胀 / 收缩 <output id="expandOut">0</output></label>
+          <input type="range" id="expand" min="-5" max="5" step="1" value="0">
+        </div>
+        <div class="ctl">
+          <label for="feather">羽化 <output id="featherOut">0 px</output></label>
+          <input type="range" id="feather" min="0" max="8" step="1" value="0">
+        </div>
+        <div class="row">
+          <button class="btn" id="editApplyAllBtn" type="button">应用到全部帧（视频）</button>
+          <button class="btn ghost" id="editResetBtn" type="button">清除调整</button>
+        </div>
+        <p class="cut-status" id="editStatus" aria-live="polite">还没调整。点「载入当前帧」或直接在图上涂抹。</p>
+      </section>
+
+      <section class="panel">
+        <h2>五、调整</h2>
         <p class="hint">格子越小，纹理越细。视频也会更慢。</p>
         <div class="ctl">
           <label for="cell">纹理大小 <output id="cellOut">11 px</output></label>
@@ -294,7 +329,7 @@ a{color:var(--pink)}
     <div class="preview-col">
       <section class="stage">
         <div class="stage-head">
-          <h2 id="stageTitle">五、预览导出 · 示例</h2>
+          <h2 id="stageTitle">六、预览导出 · 示例</h2>
           <span class="stats" id="stats"></span>
         </div>
         <div class="canvas-box">
@@ -360,6 +395,13 @@ var state = {
   videoMasks: [],        // [{t, canvas}] WebGPU masks for video
   algoMaskCanvas: null,  // cached algorithm mask for current video frame
   algoMaskTime: -1e9,    // video time the cached algorithm mask was cut at
+  maskLabel: "",         // label for maskCanvas (WebGPU / edited)
+  editBase: null,        // mask being edited (brush applied), before expand/feather
+  editOrig: null,        // snapshot before edits, for reset
+  editAdd: null, editErase: null, // brush delta canvases, replayed on recalc / all frames
+  editTime: 0,           // video time the edited frame belongs to
+  editSourceLabel: "算法抠图",
+  brushMode: "add",
   cutting: false,
   invert: false,
   rendered: false,
@@ -577,6 +619,7 @@ function drawSprite(ctx,img,x,y,size,angle){
    没选 WebGPU 抠图时自动用它。 */
 function grabCutMask(cells, cols, rows, p){
   var x,y,i,j,n=cols*rows;
+  var tol=p.tolerance||0; // >0 wider (more foreground), <0 stricter
   var rs=[],gs=[],bs=[];
   for(x=0;x<cols;x++){[x,(rows-1)*cols+x].forEach(function(k){rs.push(cells[k].r);gs.push(cells[k].g);bs.push(cells[k].b);});}
   for(y=0;y<rows;y++){[y*cols,y*cols+cols-1].forEach(function(k){rs.push(cells[k].r);gs.push(cells[k].g);bs.push(cells[k].b);});}
@@ -593,7 +636,7 @@ function grabCutMask(cells, cols, rows, p){
     var straw=c.r>130&&c.g>95&&c.r>c.b+45&&c.g>c.b+25;
     var leaf=c.g>c.r+14&&c.g>c.b+8;
     if(edge&&dist<55) label[i]=0;
-    else if(dist>58||skin&&dist>34||straw&&dist>40||leaf&&dist>36) label[i]=1;
+    else if(dist>58-tol||skin&&dist>34-tol*0.6||straw&&dist>40-tol*0.6||leaf&&dist>36-tol*0.6) label[i]=1;
     else label[i]=-1;
   }
   function clusters(want,K){
@@ -641,12 +684,12 @@ function grabCutMask(cells, cols, rows, p){
       if(y+1<rows&&(lv=label[i+cols])>=0){cnt++;if(lv===1)nb++;}
       if(y>0&&(lv=label[i-cols])>=0){cnt++;if(lv===1)nb++;}
       var smooth=cnt?(nb/cnt-0.5)*16:0; // weak smoothness: strong term erases 1-cell-wide branches
-      next[i]=(db+smooth>df)?1:0;
+      next[i]=(db+smooth+tol*0.55>df)?1:0;
     }
     label=next;
   }
   var cand=new Uint8Array(n);
-  for(i=0;i<n;i++) cand[i]=(label[i]===1||distArr[i]>105)?1:0;
+  for(i=0;i<n;i++) cand[i]=(label[i]===1||distArr[i]>105-tol)?1:0;
   function dilate(m,r){var o=new Uint8Array(n);for(y=0;y<rows;y++)for(x=0;x<cols;x++){var hit=0;for(var dy=-r;dy<=r&&!hit;dy++){var ny=y+dy;if(ny<0||ny>=rows)continue;for(var dx=-r;dx<=r;dx++){var nx=x+dx;if(nx>=0&&nx<cols&&m[ny*cols+nx]){hit=1;break;}}}o[y*cols+x]=hit;}return o;}
   function erode(m,r){var o=new Uint8Array(n);for(y=0;y<rows;y++)for(x=0;x<cols;x++){var all=1;for(var dy=-r;dy<=r&&all;dy++){var ny=y+dy;if(ny<0||ny>=rows){all=0;break;}for(var dx=-r;dx<=r;dx++){var nx=x+dx;if(nx<0||nx>=cols||!m[ny*cols+nx]){all=0;break;}}}o[y*cols+x]=all;}return o;}
   var rad=1; // small closing only fills pinholes; bigger radius + erosion kills thin branches
@@ -696,7 +739,7 @@ function grabCutMask(cells, cols, rows, p){
   for(i=0;i<n;i++)if(!mask[i]&&!outside[i])mask[i]=1;
   // feather: grow one cell only where colour is closer to fg model than bg
   var fgC2=clusters(1,p.fast?3:5),bgC2=clusters(0,p.fast?3:4),grown=dilate(mask,1);
-  for(i=0;i<n;i++) if(grown[i]&&!mask[i]&&nearest(cells[i],fgC2)<nearest(cells[i],bgC2)+18) mask[i]=1;
+  for(i=0;i<n;i++) if(grown[i]&&!mask[i]&&nearest(cells[i],fgC2)<nearest(cells[i],bgC2)+18+tol*0.4) mask[i]=1;
   return mask;
 }
 function approxPersonMask(cells, cols, rows, p){ return grabCutMask(cells, cols, rows, p); }
@@ -996,7 +1039,7 @@ function updateExportBtn(kind){
 function refreshChrome(){
   $("badge").textContent = state.rendered ? ((state.invert?"已反选 · ":"")+"人物 · "+STYLE_NAMES[state.personStyle]+" / 背景 · "+STYLE_NAMES[state.bgStyle]+" · "+maskModeLabel()) : "未渲染";
   $("exportBtn").disabled = !state.rendered || state.exporting;
-  $("stageTitle").textContent = "五、预览导出 · " + state.name;
+  $("stageTitle").textContent = "六、预览导出 · " + state.name;
   $("transport").className = "transport" + (state.kind==="video" ? " on" : "");
   updateExportBtn(state.kind);
   document.querySelectorAll(".chip").forEach(function(ch){
@@ -1373,7 +1416,8 @@ function algoVideoMask(){
   return c;
 }
 function maskModeLabel(){
-  if (currentMask()) return "WebGPU 抠图";
+  var e = currentMaskEntry();
+  if (e) return e.label || "WebGPU 抠图";
   if ($("fillMode").value === "person") return "算法抠图";
   return "主体近似";
 }
@@ -1382,24 +1426,32 @@ function displayMask(){
 }
 
 /* ---------- cutout: person segmentation, WebGPU first ---------- */
-function currentMask(){
+function currentMaskEntry(){
   if (state.kind === "video" && state.videoMasks.length){
-    var t = video.currentTime || 0, best = state.videoMasks[0], bd = 1e9;
+    var t = video.currentTime || 0, best = null, bd = 1e9;
     state.videoMasks.forEach(function(m){
       var d = Math.abs(m.t - t);
       if (d < bd){ bd = d; best = m; }
     });
-    return best.canvas;
+    // A mask only covers its own time span; a single edited frame must not
+    // freeze over the whole video, outside its span algorithm cutout runs.
+    if (best && bd <= (best.span || 0.35)) return best;
+    return null;
   }
-  return state.maskCanvas;
+  return state.maskCanvas ? { canvas: state.maskCanvas, label: state.maskLabel } : null;
+}
+function currentMask(){
+  var e = currentMaskEntry();
+  return e ? e.canvas : null;
 }
 function setCutStatus(msg, err){
   var el = $("cutStatus"); el.textContent = msg || "";
   el.className = "cut-status" + (err ? " err" : "");
 }
 function clearMask(silent){
-  state.maskCanvas = null; state.videoMasks = [];
+  state.maskCanvas = null; state.videoMasks = []; state.maskLabel = "";
   state.algoMaskCanvas = null; state.algoMaskTime = -1e9;
+  resetEditState();
   if (!silent) setCutStatus("抠图已清除。渲染时自动用算法抠图认人，视频抽帧算掩码套用。");
   else setCutStatus("还没用 WebGPU 抠图。渲染时自动用算法抠图认人，视频抽帧算掩码套用。");
 }
@@ -1491,7 +1543,7 @@ async function runCutout(){
       for (var i=0;i<times.length;i++){
         await seekTo(Math.min(times[i], Math.max(0, dur-0.05)));
         var mask = await segmentCanvas(frameCanvas(state.sw, state.sh));
-        if (mask) state.videoMasks.push({ t:times[i], canvas:mask });
+        if (mask) state.videoMasks.push({ t:times[i], canvas:mask, span:step/2+0.06, label:segmenterDevice+" 抠图" });
         setCutStatus("抠图中（" + segmenterDevice + "）" + (i+1) + " / " + times.length + " 帧…");
       }
       await seekTo(backTo);
@@ -1500,9 +1552,10 @@ async function runCutout(){
     } else {
       var m = await segmentCanvas(frameCanvas(state.sw, state.sh));
       if (!m) throw new Error("没识别到人");
-      state.maskCanvas = m;
+      state.maskCanvas = m; state.maskLabel = segmenterDevice + " 抠图";
       setCutStatus("抠图完成（" + segmenterDevice + "）。勾上「显示抠图范围」能看粉色覆盖。");
     }
+    resetEditState();
     if ($("fillMode").value !== "person") $("fillMode").value = "person";
     markDirty("抠图完成。点预览区的「渲染」看效果。");
   } catch(e){
@@ -1518,6 +1571,315 @@ function syncInvertBtn(){
   b.setAttribute("aria-pressed", state.invert?"true":"false");
   b.textContent = state.invert ? "已反选（点回人物）" : "反选人物/背景";
 }
+
+/* ---------- adjust cutout: brush / tolerance / expand / feather ----------
+   Simple model that stays predictable:
+   editBase = mask + brush strokes. Final mask = expand/feather(editBase).
+   Brush strokes are also kept as add/erase delta canvases, so tolerance
+   recalculation and "apply to all frames" can replay them on fresh masks.
+   Image: final mask replaces maskCanvas. Video: final mask becomes the
+   entry for the current frame only (span 0.25s); other times keep their
+   WebGPU masks or fall back to sampled algorithm cutout. */
+function resetEditState(){
+  state.editBase = null; state.editOrig = null;
+  state.editAdd = null; state.editErase = null;
+  var ex = $("expand"), fe = $("feather"), to = $("tolerance");
+  if (ex){ ex.value = 0; $("expandOut").textContent = "0"; }
+  if (fe){ fe.value = 0; $("featherOut").textContent = "0 px"; }
+  if (to){ to.value = 50; $("toleranceOut").textContent = "50"; }
+}
+function setEditStatus(msg, err){
+  var el = $("editStatus"); if (!el) return;
+  el.textContent = msg || "";
+  el.className = "cut-status" + (err ? " err" : "");
+}
+function cloneCanvas(c){
+  var o = document.createElement("canvas"); o.width = c.width; o.height = c.height;
+  o.getContext("2d").drawImage(c, 0, 0); return o;
+}
+function blankLike(c){
+  var o = document.createElement("canvas"); o.width = c.width; o.height = c.height; return o;
+}
+function algoMaskCanvas(longSide, tolerance){
+  var scale = Math.min(1, longSide / Math.max(state.sw, state.sh));
+  var cols = Math.max(8, Math.round(state.sw * scale));
+  var rows = Math.max(8, Math.round(state.sh * scale));
+  var cells = sample(state.source, state.sw, state.sh, cols, rows);
+  if (!cells) return null;
+  var mask = grabCutMask(cells, cols, rows,
+    { thresh: +$("thresh").value / 100, fillMode: "person", tolerance: tolerance || 0 });
+  var c = document.createElement("canvas"); c.width = cols; c.height = rows;
+  var ctx = c.getContext("2d"), img = ctx.createImageData(cols, rows);
+  for (var i = 0; i < cols * rows; i++)
+    if (mask[i]){ img.data[i*4]=255; img.data[i*4+1]=255; img.data[i*4+2]=255; img.data[i*4+3]=255; }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+function normalizeMask(c, w, h){
+  // to opaque white-on-transparent at edit resolution
+  var o = document.createElement("canvas"); o.width = w; o.height = h;
+  var ctx = o.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(c, 0, 0, w, h);
+  var img = ctx.getImageData(0, 0, w, h), d = img.data;
+  for (var i = 0; i < w * h; i++){
+    var on = d[i*4+3] > 90 && d[i*4] > 90;
+    d[i*4]=255; d[i*4+1]=255; d[i*4+2]=255; d[i*4+3]= on ? 255 : 0;
+  }
+  ctx.putImageData(img, 0, 0);
+  return o;
+}
+function morphMask(base, expand, feather){
+  var w = base.width, h = base.height;
+  var src = base.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+  var a = new Uint8Array(w * h), i, x, y, k;
+  for (i = 0; i < w * h; i++) a[i] = src[i*4+3] > 90 ? 255 : 0;
+  var r = Math.abs(expand | 0);
+  if (r > 0){
+    // separable max (dilate) / min (erode) filter, horizontal then vertical
+    var dil = expand > 0;
+    var tmp = new Uint8Array(w * h), out = new Uint8Array(w * h);
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++){
+      var v = dil ? 0 : 255;
+      for (k = -r; k <= r; k++){
+        var xx = Math.min(w-1, Math.max(0, x+k)), q = a[y*w+xx];
+        v = dil ? Math.max(v, q) : Math.min(v, q);
+      }
+      tmp[y*w+x] = v;
+    }
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++){
+      var v2 = dil ? 0 : 255;
+      for (k = -r; k <= r; k++){
+        var yy = Math.min(h-1, Math.max(0, y+k)), q2 = tmp[yy*w+x];
+        v2 = dil ? Math.max(v2, q2) : Math.min(v2, q2);
+      }
+      out[y*w+x] = v2;
+    }
+    a = out;
+  }
+  var c = document.createElement("canvas"); c.width = w; c.height = h;
+  var ctx = c.getContext("2d"), img = ctx.createImageData(w, h);
+  for (i = 0; i < w * h; i++){
+    img.data[i*4]=255; img.data[i*4+1]=255; img.data[i*4+2]=255; img.data[i*4+3]=a[i];
+  }
+  ctx.putImageData(img, 0, 0);
+  if (feather > 0){
+    var f = document.createElement("canvas"); f.width = w; f.height = h;
+    var fx = f.getContext("2d");
+    try { fx.filter = "blur(" + feather + "px)"; } catch(e){}
+    fx.drawImage(c, 0, 0);
+    return f;
+  }
+  return c;
+}
+function applyDelta(base){
+  var ctx = base.getContext("2d");
+  if (state.editAdd) ctx.drawImage(state.editAdd, 0, 0, base.width, base.height);
+  if (state.editErase){
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.drawImage(state.editErase, 0, 0, base.width, base.height);
+    ctx.globalCompositeOperation = "source-over";
+  }
+  return base;
+}
+function commitEdit(){
+  if (!state.editBase) return;
+  var final = morphMask(state.editBase, +$("expand").value, +$("feather").value);
+  var label = state.editSourceLabel + "（已调整）";
+  if (state.kind === "video"){
+    var t = state.editTime, found = null;
+    state.videoMasks.forEach(function(m){ if (Math.abs(m.t - t) < 0.01) found = m; });
+    if (found){ found.canvas = final; found.label = label; found.span = Math.max(found.span || 0, 0.25); }
+    else state.videoMasks.push({ t: t, canvas: final, span: 0.25, label: label });
+    state.videoMasks.sort(function(a, b){ return a.t - b.t; });
+  } else {
+    state.maskCanvas = final; state.maskLabel = label;
+  }
+  drawEditCanvas();
+}
+function drawEditCanvas(){
+  var c = $("editCanvas"); if (!c || !state.source) return;
+  var maxW = 720, scale = Math.min(1, maxW / state.sw);
+  c.width = Math.round(state.sw * scale); c.height = Math.round(state.sh * scale);
+  var ctx = c.getContext("2d");
+  ctx.drawImage(state.source, 0, 0, state.sw, state.sh, 0, 0, c.width, c.height);
+  var m = state.editBase;
+  if (m){
+    var tint = document.createElement("canvas"); tint.width = c.width; tint.height = c.height;
+    var tc = tint.getContext("2d");
+    tc.drawImage(m, 0, 0, c.width, c.height);
+    tc.globalCompositeOperation = "source-in";
+    tc.fillStyle = "rgba(198,93,123,0.5)"; tc.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(tint, 0, 0);
+  }
+}
+function loadEditFrame(){
+  if (!state.source){ setEditStatus("先放入图片或视频。", true); return false; }
+  var longSide = 560;
+  var scale = Math.min(1, longSide / Math.max(state.sw, state.sh));
+  var w = Math.max(8, Math.round(state.sw * scale)), h = Math.max(8, Math.round(state.sh * scale));
+  var entry = currentMaskEntry();
+  var base;
+  if (entry && entry.canvas){
+    base = normalizeMask(entry.canvas, w, h);
+    state.editSourceLabel = (entry.label || "WebGPU 抠图").replace("（已调整）", "");
+  } else {
+    base = algoMaskCanvas(longSide, (+$("tolerance").value - 50) * 0.6);
+    if (!base){ setEditStatus("这帧读不到，换一帧试试。", true); return false; }
+    state.editSourceLabel = "算法抠图";
+  }
+  state.editBase = base;
+  state.editOrig = cloneCanvas(base);
+  state.editAdd = blankLike(base); state.editErase = blankLike(base);
+  state.editTime = state.kind === "video" ? (video.currentTime || 0) : 0;
+  commitEdit();
+  setEditStatus(state.kind === "video"
+    ? "已载入 " + state.editTime.toFixed(1) + " 秒这一帧（" + state.editSourceLabel + "）。涂抹只改这一帧，应用到全部帧点下面按钮。"
+    : "已载入（" + state.editSourceLabel + "）。在图上涂抹增删。");
+  return true;
+}
+function ensureEdit(){
+  return state.editBase ? true : loadEditFrame();
+}
+/* brush painting */
+var painting = false, lastPt = null, commitQueued = false;
+function editPoint(e){
+  var c = $("editCanvas"), rect = c.getBoundingClientRect();
+  return {
+    x: (e.clientX - rect.left) / rect.width * state.editBase.width,
+    y: (e.clientY - rect.top) / rect.height * state.editBase.height,
+    scale: state.editBase.width / rect.width
+  };
+}
+function paintAt(pt){
+  var size = +$("brushSize").value * pt.scale / 2;
+  var add = state.brushMode === "add";
+  function stroke(canvas, erase){
+    var ctx = canvas.getContext("2d");
+    ctx.globalCompositeOperation = erase ? "destination-out" : "source-over";
+    ctx.strokeStyle = "#fff"; ctx.fillStyle = "#fff";
+    ctx.lineWidth = size * 2; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.beginPath();
+    if (lastPt) { ctx.moveTo(lastPt.x, lastPt.y); ctx.lineTo(pt.x, pt.y); ctx.stroke(); }
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, size, 0, Math.PI * 2); ctx.fill();
+    ctx.globalCompositeOperation = "source-over";
+  }
+  stroke(state.editBase, !add);
+  stroke(add ? state.editAdd : state.editErase, false);
+  stroke(add ? state.editErase : state.editAdd, true);
+  lastPt = pt;
+  if (!commitQueued){
+    commitQueued = true;
+    requestAnimationFrame(function(){ commitQueued = false; commitEdit(); });
+  }
+}
+function bindEdit(){
+  var c = $("editCanvas");
+  c.addEventListener("pointerdown", function(e){
+    if (!ensureEdit()) return;
+    painting = true; lastPt = null;
+    try { c.setPointerCapture(e.pointerId); } catch(err){}
+    paintAt(editPoint(e));
+    e.preventDefault();
+  });
+  c.addEventListener("pointermove", function(e){ if (painting) paintAt(editPoint(e)); });
+  ["pointerup", "pointercancel"].forEach(function(ev){
+    c.addEventListener(ev, function(){
+      if (!painting) return;
+      painting = false; lastPt = null; commitEdit();
+      setEditStatus("已改掩码。点预览区的「渲染」看效果。");
+    });
+  });
+  $("brushAdd").addEventListener("click", function(){
+    state.brushMode = "add";
+    $("brushAdd").setAttribute("aria-pressed", "true");
+    $("brushErase").setAttribute("aria-pressed", "false");
+  });
+  $("brushErase").addEventListener("click", function(){
+    state.brushMode = "erase";
+    $("brushErase").setAttribute("aria-pressed", "true");
+    $("brushAdd").setAttribute("aria-pressed", "false");
+  });
+  $("brushSize").addEventListener("input", function(){
+    $("brushSizeOut").textContent = $("brushSize").value + " px";
+  });
+  $("editLoadBtn").addEventListener("click", function(){ loadEditFrame(); });
+  var tolTimer = 0;
+  $("tolerance").addEventListener("input", function(){
+    $("toleranceOut").textContent = $("tolerance").value;
+    clearTimeout(tolTimer);
+    tolTimer = setTimeout(function(){
+      if (!state.source) return;
+      if (!state.editBase && !loadEditFrame()) return;
+      var base = algoMaskCanvas(560, (+$("tolerance").value - 50) * 0.6);
+      if (!base){ setEditStatus("重算失败，换一帧试试。", true); return; }
+      state.editBase = applyDelta(normalizeMask(base, state.editBase.width, state.editBase.height));
+      state.editSourceLabel = "算法抠图";
+      state.editTime = state.kind === "video" ? (video.currentTime || 0) : 0;
+      commitEdit();
+      setEditStatus("容差 " + $("tolerance").value + " 已重算，画笔涂抹保留。点「渲染」看效果。");
+    }, 300);
+  });
+  $("expand").addEventListener("input", function(){
+    $("expandOut").textContent = $("expand").value;
+    if (ensureEdit()) commitEdit();
+  });
+  $("feather").addEventListener("input", function(){
+    $("featherOut").textContent = $("feather").value + " px";
+    if (ensureEdit()) commitEdit();
+  });
+  $("editResetBtn").addEventListener("click", function(){
+    if (!state.editOrig){ setEditStatus("还没调整，不用清。"); return; }
+    state.editBase = cloneCanvas(state.editOrig);
+    state.editAdd = blankLike(state.editBase); state.editErase = blankLike(state.editBase);
+    $("expand").value = 0; $("expandOut").textContent = "0";
+    $("feather").value = 0; $("featherOut").textContent = "0 px";
+    commitEdit();
+    setEditStatus("调整已清除，回到载入时的掩码。");
+  });
+  $("editApplyAllBtn").addEventListener("click", applyEditToAll);
+}
+async function applyEditToAll(){
+  if (state.kind !== "video"){ setEditStatus("图片不用应用到全部帧，改完点「渲染」就行。"); return; }
+  if (!ensureEdit()) return;
+  var dur = video.duration || 0;
+  var step = Math.max(0.5, dur / 90);
+  var times = [];
+  for (var t = 0; t < dur; t += step) times.push(t);
+  if (!times.length) times = [0];
+  var expand = +$("expand").value, feather = +$("feather").value;
+  var tol = (+$("tolerance").value - 50) * 0.6;
+  var backTo = video.currentTime;
+  stopVideoLoop();
+  $("editApplyAllBtn").disabled = true;
+  try {
+    var masks = [];
+    for (var i = 0; i < times.length; i++){
+      await seekTo(Math.min(times[i], Math.max(0, dur - 0.05)));
+      var existing = null;
+      state.videoMasks.forEach(function(m){ if (Math.abs(m.t - times[i]) < step / 2) existing = m; });
+      var base;
+      if (existing && tol === 0 && state.editSourceLabel !== "算法抠图"){
+        base = normalizeMask(existing.canvas, state.editBase.width, state.editBase.height);
+      } else {
+        base = algoMaskCanvas(560, tol);
+        if (!base) continue;
+        base = normalizeMask(base, state.editBase.width, state.editBase.height);
+      }
+      applyDelta(base);
+      masks.push({ t: times[i], canvas: morphMask(base, expand, feather),
+                   span: step / 2 + 0.06, label: state.editSourceLabel + "（已调整）" });
+      setEditStatus("应用到全部帧：" + (i + 1) + " / " + times.length + " 帧…");
+      await new Promise(function(r){ setTimeout(r, 0); });
+    }
+    if (masks.length) state.videoMasks = masks;
+    await seekTo(backTo);
+    loadEditFrame();
+    setEditStatus("已应用到全部 " + masks.length + " 帧（抽帧掩码，帧间套用）。点「渲染」看效果。");
+  } finally {
+    $("editApplyAllBtn").disabled = false;
+  }
+}
+
 /* ---------- wiring ---------- */
 $("pickBtn").addEventListener("click", function(){ $("fileInput").click(); });
 $("fileInput").addEventListener("change", function(){
@@ -1547,6 +1909,7 @@ $("invertBtn").addEventListener("click", function(){
 $("cutBtn").addEventListener("click", runCutout);
 $("cutClearBtn").addEventListener("click", function(){ clearMask(false); markDirty("抠图已清除。点「渲染」看效果。"); });
 $("showMask").addEventListener("change", function(){ markDirty("点「渲染」看效果。"); });
+bindEdit();
 
 function fillPatterns(key){
   var sel=$(key+"Pattern"); var st=key==="person"?state.personStyle:state.bgStyle;
