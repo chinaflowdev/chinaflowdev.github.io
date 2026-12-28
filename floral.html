@@ -204,6 +204,11 @@ a{color:var(--pink)}
 .verify-actions .btn{flex:1}
 .edit-canvas{width:100%;height:auto;display:block;border-radius:4px;border:1px solid var(--line);background:#f4eee1;touch-action:none;cursor:crosshair}
 .brush-row .btn[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fdfaf4}
+.frame-nav{display:flex;align-items:center;gap:8px;margin-top:12px}
+.frame-nav .btn{flex:0 0 auto}
+.frame-nav input[type="range"]{flex:1 1 auto;min-width:0}
+.frame-label{font-size:13px;color:var(--muted);margin-top:6px}
+.btn[disabled]{opacity:.45;cursor:default}
 @media (max-width:520px){.verify-dialog{padding:22px}.verify-actions{flex-direction:column-reverse}}
 </style>
 </head>
@@ -254,16 +259,32 @@ a{color:var(--pink)}
 
       <section class="panel">
         <h2>四、调整抠图（可选）</h2>
-        <p class="hint">粉色是人物范围。画笔涂抹增删，容差重算算法抠图，膨胀收缩改边缘粗细，羽化让边缘过渡。图片直接改，视频改当前帧，可应用到全部帧。改完点预览区的「渲染」。</p>
+        <p class="hint">粉色是人物范围。视频可一帧帧调整，每帧单独保存。普通画笔涂抹增删；魔法选区涂一笔种子，算法自动补扣同色连通区域，魔法擦拭同理自动擦掉。画错了点「撤回上一步」。改完点预览区的「渲染」。</p>
+        <div class="frame-nav" id="editFrameNav">
+          <button class="btn" id="editPrevFrame" type="button">上一帧</button>
+          <input type="range" id="editFrameSlider" min="0" max="0" step="1" value="0" aria-label="选择要调整的帧">
+          <button class="btn" id="editNextFrame" type="button">下一帧</button>
+        </div>
+        <p class="frame-label" id="editFrameLabel">图片不用选帧。</p>
         <canvas class="edit-canvas" id="editCanvas" width="640" height="420"></canvas>
         <div class="row brush-row" style="margin-top:12px">
           <button class="btn" id="brushAdd" type="button" aria-pressed="true">画笔加</button>
           <button class="btn" id="brushErase" type="button" aria-pressed="false">擦除</button>
+          <button class="btn" id="brushMagicAdd" type="button" aria-pressed="false">魔法选区</button>
+          <button class="btn" id="brushMagicErase" type="button" aria-pressed="false">魔法擦拭</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button class="btn" id="editUndoBtn" type="button" disabled>撤回上一步</button>
           <button class="btn ghost" id="editLoadBtn" type="button">载入当前帧</button>
         </div>
         <div class="ctl">
           <label for="brushSize">笔刷大小 <output id="brushSizeOut">36 px</output></label>
           <input type="range" id="brushSize" min="6" max="120" step="2" value="36">
+        </div>
+        <div class="ctl">
+          <label for="magicTolerance">魔法容差 <output id="magicToleranceOut">38</output></label>
+          <input type="range" id="magicTolerance" min="5" max="90" step="1" value="38">
+          <p class="note">魔法选区/擦拭认同色的宽严。往右扩得越多，漏选就往右，串到背景就往左。</p>
         </div>
         <div class="ctl">
           <label for="tolerance">容差 <output id="toleranceOut">50</output></label>
@@ -401,6 +422,9 @@ var state = {
   editAdd: null, editErase: null, // brush delta canvases, replayed on recalc / all frames
   editTime: 0,           // video time the edited frame belongs to
   editSourceLabel: "算法抠图",
+  editSessions: {},
+  editUndo: [],
+  magicSeed: null,
   brushMode: "add",
   cutting: false,
   invert: false,
@@ -1204,6 +1228,7 @@ function videoLoop(){
 }
 function updateTime(){
   var d = video.duration || 0, t = video.currentTime || 0;
+  syncEditFrameUI();
   $("timeLabel").textContent = t.toFixed(1)+" / "+d.toFixed(1)+" 秒";
   if (d > 0 && document.activeElement !== $("seek"))
     $("seek").value = Math.round(t/d*1000);
@@ -1429,14 +1454,15 @@ function displayMask(){
 function currentMaskEntry(){
   if (state.kind === "video" && state.videoMasks.length){
     var t = video.currentTime || 0, best = null, bd = 1e9;
+    // A mask only covers its own time span; a single edited frame must not
+    // freeze over the whole video. Pick the nearest mask that covers t,
+    // so a narrow edited-frame mask does not shadow a wider sampled mask
+    // on neighbouring frames.
     state.videoMasks.forEach(function(m){
       var d = Math.abs(m.t - t);
-      if (d < bd){ bd = d; best = m; }
+      if (d <= (m.span || 0.35) && d < bd){ bd = d; best = m; }
     });
-    // A mask only covers its own time span; a single edited frame must not
-    // freeze over the whole video, outside its span algorithm cutout runs.
-    if (best && bd <= (best.span || 0.35)) return best;
-    return null;
+    return best;
   }
   return state.maskCanvas ? { canvas: state.maskCanvas, label: state.maskLabel } : null;
 }
@@ -1583,6 +1609,8 @@ function syncInvertBtn(){
 function resetEditState(){
   state.editBase = null; state.editOrig = null;
   state.editAdd = null; state.editErase = null;
+  state.editSessions = {}; state.editUndo = []; state.magicSeed = null;
+  syncUndoBtn(); syncEditFrameUI();
   var ex = $("expand"), fe = $("feather"), to = $("tolerance");
   if (ex){ ex.value = 0; $("expandOut").textContent = "0"; }
   if (fe){ fe.value = 0; $("featherOut").textContent = "0 px"; }
@@ -1687,9 +1715,9 @@ function commitEdit(){
   var label = state.editSourceLabel + "（已调整）";
   if (state.kind === "video"){
     var t = state.editTime, found = null;
-    state.videoMasks.forEach(function(m){ if (Math.abs(m.t - t) < 0.01) found = m; });
-    if (found){ found.canvas = final; found.label = label; found.span = Math.max(found.span || 0, 0.25); }
-    else state.videoMasks.push({ t: t, canvas: final, span: 0.25, label: label });
+    state.videoMasks.forEach(function(m){ if (m.edited && Math.abs(m.t - t) < 0.01) found = m; });
+    if (found){ found.canvas = final; found.label = label; }
+    else state.videoMasks.push({ t: t, canvas: final, span: 0.02, label: label, edited: true });
     state.videoMasks.sort(function(a, b){ return a.t - b.t; });
   } else {
     state.maskCanvas = final; state.maskLabel = label;
@@ -1711,13 +1739,83 @@ function drawEditCanvas(){
     tc.fillStyle = "rgba(198,93,123,0.5)"; tc.fillRect(0, 0, c.width, c.height);
     ctx.drawImage(tint, 0, 0);
   }
+  if (state.magicSeed && state.magicSeed.length && state.editBase){
+    var sx = c.width / state.editBase.width, sy = c.height / state.editBase.height;
+    ctx.strokeStyle = state.brushMode === "magicErase" ? "#fff" : "#c65d7b";
+    ctx.lineWidth = Math.max(2, +$("brushSize").value * sx / 3);
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.beginPath();
+    state.magicSeed.forEach(function(pt, i){
+      if (i === 0) ctx.moveTo(pt.x * sx, pt.y * sy); else ctx.lineTo(pt.x * sx, pt.y * sy);
+    });
+    ctx.stroke();
+  }
 }
-function loadEditFrame(){
+var EDIT_FPS = 30;
+function editFrameIndex(t){ return Math.max(0, Math.round((t || 0) * EDIT_FPS)); }
+function editFrameCount(){
+  return state.kind === "video" && video.duration ? Math.max(1, Math.floor(video.duration * EDIT_FPS)) : 0;
+}
+function syncEditFrameUI(){
+  var slider = $("editFrameSlider"), label = $("editFrameLabel");
+  if (!slider || !label) return;
+  var isVideo = state.kind === "video" && !!video.duration;
+  $("editPrevFrame").disabled = !isVideo;
+  $("editNextFrame").disabled = !isVideo;
+  slider.disabled = !isVideo;
+  if (!isVideo){ label.textContent = "图片不用选帧。"; return; }
+  var total = editFrameCount();
+  slider.max = Math.max(0, total - 1);
+  var idx = editFrameIndex(video.currentTime || 0);
+  if (document.activeElement !== slider) slider.value = Math.min(idx, total - 1);
+  var edited = Object.keys(state.editSessions).length;
+  label.textContent = "第 " + (Math.min(idx, total - 1) + 1) + " / " + total + " 帧 · " +
+    (video.currentTime || 0).toFixed(2) + " 秒" + (edited ? " · 已调整 " + edited + " 帧" : "");
+}
+function entryForEdit(t){
+  // Exact edited frame first; otherwise nearest sampled (WebGPU) mask
+  // covering t. A neighbouring frame's edit is never the starting point.
+  var exact = null, best = null, bd = 1e9;
+  state.videoMasks.forEach(function(m){
+    var d = Math.abs(m.t - t);
+    if (m.edited && d < 0.01) exact = m;
+    else if (!m.edited && d <= (m.span || 0.35) && d < bd){ bd = d; best = m; }
+  });
+  return exact || best;
+}
+function saveEditSession(){
+  if (state.kind !== "video" || !state.editBase) return;
+  state.editSessions[editFrameIndex(state.editTime)] = {
+    base: state.editBase, orig: state.editOrig,
+    add: state.editAdd, erase: state.editErase,
+    time: state.editTime, label: state.editSourceLabel,
+    expand: $("expand").value, feather: $("feather").value,
+    tolerance: $("tolerance").value, undo: state.editUndo
+  };
+}
+function restoreEditSession(idx){
+  var ses = state.editSessions[idx];
+  if (!ses) return false;
+  state.editBase = ses.base; state.editOrig = ses.orig;
+  state.editAdd = ses.add; state.editErase = ses.erase;
+  state.editTime = ses.time; state.editSourceLabel = ses.label;
+  state.editUndo = ses.undo || [];
+  $("expand").value = ses.expand; $("expandOut").textContent = ses.expand;
+  $("feather").value = ses.feather; $("featherOut").textContent = ses.feather + " px";
+  $("tolerance").value = ses.tolerance; $("toleranceOut").textContent = ses.tolerance;
+  syncUndoBtn();
+  drawEditCanvas();
+  return true;
+}
+function loadEditFrame(opts){
+  opts = opts || {};
   if (!state.source){ setEditStatus("先放入图片或视频。", true); return false; }
+  if (state.kind === "video") stopVideoLoop();
   var longSide = 560;
   var scale = Math.min(1, longSide / Math.max(state.sw, state.sh));
   var w = Math.max(8, Math.round(state.sw * scale)), h = Math.max(8, Math.round(state.sh * scale));
-  var entry = currentMaskEntry();
+  var t = state.kind === "video" ? (video.currentTime || 0) : 0;
+  var entry = state.kind === "video" ? entryForEdit(t) : currentMaskEntry();
   var base;
   if (entry && entry.canvas){
     base = normalizeMask(entry.canvas, w, h);
@@ -1730,15 +1828,147 @@ function loadEditFrame(){
   state.editBase = base;
   state.editOrig = cloneCanvas(base);
   state.editAdd = blankLike(base); state.editErase = blankLike(base);
-  state.editTime = state.kind === "video" ? (video.currentTime || 0) : 0;
-  commitEdit();
-  setEditStatus(state.kind === "video"
-    ? "已载入 " + state.editTime.toFixed(1) + " 秒这一帧（" + state.editSourceLabel + "）。涂抹只改这一帧，应用到全部帧点下面按钮。"
+  state.editTime = t;
+  state.editUndo = [];
+  syncUndoBtn();
+  if (opts.commit === false) drawEditCanvas(); else commitEdit();
+  saveEditSession();
+  syncEditFrameUI();
+  if (!opts.quiet) setEditStatus(state.kind === "video"
+    ? "已载入第 " + (editFrameIndex(t) + 1) + " 帧（" + t.toFixed(2) + " 秒，" + state.editSourceLabel + "）。这一帧单独保存，上一帧/下一帧逐帧改。"
     : "已载入（" + state.editSourceLabel + "）。在图上涂抹增删。");
   return true;
 }
+var editNavToken = 0;
+async function gotoEditFrame(idx){
+  if (state.kind !== "video" || !video.duration) return;
+  var total = editFrameCount();
+  idx = Math.max(0, Math.min(total - 1, idx));
+  saveEditSession();
+  var token = ++editNavToken;
+  stopVideoLoop();
+  await seekTo(Math.min(idx / EDIT_FPS, Math.max(0, video.duration - 0.001)));
+  if (token !== editNavToken) return; // a newer navigation won
+  updateTime();
+  if (restoreEditSession(idx)){
+    setEditStatus("第 " + (idx + 1) + " 帧，之前调整过，已恢复这一帧的掩码。");
+  } else {
+    loadEditFrame({ commit: false, quiet: true });
+    setEditStatus("第 " + (idx + 1) + " 帧（" + (video.currentTime || 0).toFixed(2) + " 秒）。涂抹只改这一帧。");
+  }
+  syncEditFrameUI();
+}
 function ensureEdit(){
+  if (state.kind === "video" && state.editBase &&
+      editFrameIndex(state.editTime) !== editFrameIndex(video.currentTime || 0)){
+    saveEditSession();
+    if (restoreEditSession(editFrameIndex(video.currentTime || 0))) return true;
+    return loadEditFrame({ commit: false, quiet: true });
+  }
   return state.editBase ? true : loadEditFrame();
+}
+/* ---------- undo stack ---------- */
+function syncUndoBtn(){
+  var b = $("editUndoBtn");
+  if (b) b.disabled = !(state.editUndo && state.editUndo.length);
+}
+function pushUndo(preset){
+  if (!state.editBase) return;
+  state.editUndo.push({
+    base: cloneCanvas(state.editBase),
+    add: state.editAdd ? cloneCanvas(state.editAdd) : null,
+    erase: state.editErase ? cloneCanvas(state.editErase) : null,
+    expand: $("expand").value, feather: $("feather").value,
+    tolerance: $("tolerance").value, label: state.editSourceLabel
+  });
+  if (preset) Object.keys(preset).forEach(function(k){
+    state.editUndo[state.editUndo.length - 1][k] = preset[k];
+  });
+  if (state.editUndo.length > 30) state.editUndo.shift();
+  syncUndoBtn();
+}
+function undoEdit(){
+  var snap = state.editUndo.pop();
+  if (!snap){ setEditStatus("没有可撤回的了。"); return; }
+  state.editBase = snap.base; state.editAdd = snap.add; state.editErase = snap.erase;
+  state.editSourceLabel = snap.label;
+  $("expand").value = snap.expand; $("expandOut").textContent = snap.expand;
+  $("feather").value = snap.feather; $("featherOut").textContent = snap.feather + " px";
+  $("tolerance").value = snap.tolerance; $("toleranceOut").textContent = snap.tolerance;
+  syncUndoBtn();
+  commitEdit(); saveEditSession();
+  setEditStatus("已撤回上一步。点预览区的「渲染」看效果。");
+}
+/* ---------- magic brush: seed stroke -> same-colour connected region ---------- */
+function magicRegion(seedPts){
+  var w = state.editBase.width, h = state.editBase.height;
+  var src = document.createElement("canvas"); src.width = w; src.height = h;
+  src.getContext("2d").drawImage(state.source, 0, 0, state.sw, state.sh, 0, 0, w, h);
+  var d = src.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+  // seed colours, clustered by coarse buckets so one stroke can seed
+  // several colours (dress + skin + hair) at once
+  var buckets = {}, clusters = [];
+  seedPts.forEach(function(pt){
+    var x = Math.max(0, Math.min(w - 1, Math.round(pt.x)));
+    var y = Math.max(0, Math.min(h - 1, Math.round(pt.y)));
+    var i = (y * w + x) * 4;
+    var key = (d[i] >> 4) + "," + (d[i+1] >> 4) + "," + (d[i+2] >> 4);
+    if (!buckets[key]){ buckets[key] = 1; clusters.push([d[i], d[i+1], d[i+2]]); }
+  });
+  if (!clusters.length) return null;
+  if (clusters.length > 16) clusters = clusters.slice(0, 16);
+  var tol = +$("magicTolerance").value;
+  var tol2 = tol * tol * 3;
+  var ok = new Uint8Array(w * h);
+  for (var p = 0; p < w * h; p++){
+    var r = d[p*4], g = d[p*4+1], b = d[p*4+2];
+    for (var c = 0; c < clusters.length; c++){
+      var dr = r - clusters[c][0], dg = g - clusters[c][1], db = b - clusters[c][2];
+      if (dr*dr + dg*dg + db*db <= tol2){ ok[p] = 1; break; }
+    }
+  }
+  // flood fill the connected same-colour region from every seed point
+  var region = new Uint8Array(w * h), stack = [];
+  seedPts.forEach(function(pt){
+    var x = Math.max(0, Math.min(w - 1, Math.round(pt.x)));
+    var y = Math.max(0, Math.min(h - 1, Math.round(pt.y)));
+    if (!region[y*w+x]){ region[y*w+x] = 1; stack.push(y*w+x); }
+  });
+  while (stack.length){
+    var q = stack.pop(), qx = q % w, qy = (q / w) | 0;
+    var nb = [qx > 0 ? q - 1 : -1, qx < w - 1 ? q + 1 : -1,
+              qy > 0 ? q - w : -1, qy < h - 1 ? q + w : -1];
+    for (var k = 0; k < 4; k++){
+      var n = nb[k];
+      if (n >= 0 && ok[n] && !region[n]){ region[n] = 1; stack.push(n); }
+    }
+  }
+  var count = 0;
+  var out = document.createElement("canvas"); out.width = w; out.height = h;
+  var ctx = out.getContext("2d"), img = ctx.createImageData(w, h);
+  for (var j = 0; j < w * h; j++){
+    if (region[j]){ count++; img.data[j*4]=255; img.data[j*4+1]=255; img.data[j*4+2]=255; img.data[j*4+3]=255; }
+  }
+  ctx.putImageData(img, 0, 0);
+  return count ? { canvas: out, count: count } : null;
+}
+function applyMagic(seedPts, add){
+  var res = magicRegion(seedPts);
+  if (!res){ setEditStatus("魔法画笔没找到同色区域，换个位置涂种子，或把魔法容差调大。", true); return; }
+  pushUndo();
+  var ctx = state.editBase.getContext("2d");
+  ctx.globalCompositeOperation = add ? "source-over" : "destination-out";
+  ctx.drawImage(res.canvas, 0, 0);
+  ctx.globalCompositeOperation = "source-over";
+  (add ? state.editAdd : state.editErase).getContext("2d").drawImage(res.canvas, 0, 0);
+  var other = (add ? state.editErase : state.editAdd).getContext("2d");
+  other.globalCompositeOperation = "destination-out";
+  other.drawImage(res.canvas, 0, 0);
+  other.globalCompositeOperation = "source-over";
+  commitEdit(); saveEditSession(); syncEditFrameUI();
+  setEditStatus((add ? "魔法选区已自动补扣 " : "魔法擦拭已自动擦掉 ") +
+    Math.round(res.count / (state.editBase.width * state.editBase.height) * 100) +
+    "% 区域。点预览区的「渲染」看效果，不对就撤回上一步。");
 }
 /* brush painting */
 var painting = false, lastPt = null, commitQueued = false;
@@ -1776,28 +2006,73 @@ function bindEdit(){
   var c = $("editCanvas");
   c.addEventListener("pointerdown", function(e){
     if (!ensureEdit()) return;
+    if (state.kind === "video") stopVideoLoop();
     painting = true; lastPt = null;
     try { c.setPointerCapture(e.pointerId); } catch(err){}
-    paintAt(editPoint(e));
+    if (state.brushMode === "magicAdd" || state.brushMode === "magicErase"){
+      state.magicSeed = [editPoint(e)];
+      drawEditCanvas();
+    } else {
+      pushUndo();
+      paintAt(editPoint(e));
+    }
     e.preventDefault();
   });
-  c.addEventListener("pointermove", function(e){ if (painting) paintAt(editPoint(e)); });
+  c.addEventListener("pointermove", function(e){
+    if (!painting) return;
+    if (state.magicSeed){
+      var pt = editPoint(e), last = state.magicSeed[state.magicSeed.length - 1];
+      if (Math.hypot(pt.x - last.x, pt.y - last.y) > 2){ state.magicSeed.push(pt); drawEditCanvas(); }
+    } else paintAt(editPoint(e));
+  });
   ["pointerup", "pointercancel"].forEach(function(ev){
     c.addEventListener(ev, function(){
       if (!painting) return;
-      painting = false; lastPt = null; commitEdit();
-      setEditStatus("已改掩码。点预览区的「渲染」看效果。");
+      painting = false; lastPt = null;
+      if (state.magicSeed){
+        var seed = state.magicSeed; state.magicSeed = null;
+        applyMagic(seed, state.brushMode === "magicAdd");
+      } else {
+        commitEdit(); saveEditSession(); syncEditFrameUI();
+        setEditStatus("已改这一帧的掩码。点预览区的「渲染」看效果，画错了点「撤回上一步」。");
+      }
     });
   });
-  $("brushAdd").addEventListener("click", function(){
-    state.brushMode = "add";
-    $("brushAdd").setAttribute("aria-pressed", "true");
-    $("brushErase").setAttribute("aria-pressed", "false");
+  var modes = { brushAdd: "add", brushErase: "erase",
+                brushMagicAdd: "magicAdd", brushMagicErase: "magicErase" };
+  Object.keys(modes).forEach(function(id){
+    $(id).addEventListener("click", function(){
+      state.brushMode = modes[id];
+      Object.keys(modes).forEach(function(k){
+        $(k).setAttribute("aria-pressed", k === id ? "true" : "false");
+      });
+      if (modes[id] === "magicAdd") setEditStatus("魔法选区：在漏扣的地方涂一笔种子，松手自动补扣同色连通区域。");
+      if (modes[id] === "magicErase") setEditStatus("魔法擦拭：在多扣的地方涂一笔种子，松手自动擦掉同色连通区域。");
+    });
   });
-  $("brushErase").addEventListener("click", function(){
-    state.brushMode = "erase";
-    $("brushErase").setAttribute("aria-pressed", "true");
-    $("brushAdd").setAttribute("aria-pressed", "false");
+  $("editUndoBtn").addEventListener("click", undoEdit);
+  document.addEventListener("keydown", function(e){
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" &&
+        !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){
+      e.preventDefault(); undoEdit();
+    }
+  });
+  $("magicTolerance").addEventListener("input", function(){
+    $("magicToleranceOut").textContent = $("magicTolerance").value;
+  });
+  /* frame-by-frame navigation */
+  $("editPrevFrame").addEventListener("click", function(){
+    gotoEditFrame(editFrameIndex(video.currentTime || 0) - 1);
+  });
+  $("editNextFrame").addEventListener("click", function(){
+    gotoEditFrame(editFrameIndex(video.currentTime || 0) + 1);
+  });
+  var frameSliderTimer = 0;
+  $("editFrameSlider").addEventListener("input", function(){
+    var idx = +$("editFrameSlider").value;
+    $("editFrameLabel").textContent = "第 " + (idx + 1) + " / " + editFrameCount() + " 帧";
+    clearTimeout(frameSliderTimer);
+    frameSliderTimer = setTimeout(function(){ gotoEditFrame(idx); }, 160);
   });
   $("brushSize").addEventListener("input", function(){
     $("brushSizeOut").textContent = $("brushSize").value + " px";
@@ -1812,29 +2087,34 @@ function bindEdit(){
       if (!state.editBase && !loadEditFrame()) return;
       var base = algoMaskCanvas(560, (+$("tolerance").value - 50) * 0.6);
       if (!base){ setEditStatus("重算失败，换一帧试试。", true); return; }
+      pushUndo();
       state.editBase = applyDelta(normalizeMask(base, state.editBase.width, state.editBase.height));
       state.editSourceLabel = "算法抠图";
-      state.editTime = state.kind === "video" ? (video.currentTime || 0) : 0;
-      commitEdit();
+      commitEdit(); saveEditSession();
       setEditStatus("容差 " + $("tolerance").value + " 已重算，画笔涂抹保留。点「渲染」看效果。");
     }, 300);
   });
-  $("expand").addEventListener("input", function(){
-    $("expandOut").textContent = $("expand").value;
-    if (ensureEdit()) commitEdit();
-  });
-  $("feather").addEventListener("input", function(){
-    $("featherOut").textContent = $("feather").value + " px";
-    if (ensureEdit()) commitEdit();
+  ["expand", "feather"].forEach(function(id){
+    var armed = null;
+    function arm(){ armed = { expand: $("expand").value, feather: $("feather").value }; }
+    $(id).addEventListener("pointerdown", arm);
+    $(id).addEventListener("keydown", arm);
+    $(id).addEventListener("input", function(){
+      $(id + "Out").textContent = $(id).value + (id === "feather" ? " px" : "");
+      if (!ensureEdit()) return;
+      if (armed){ pushUndo(armed); armed = null; }
+      commitEdit(); saveEditSession();
+    });
   });
   $("editResetBtn").addEventListener("click", function(){
     if (!state.editOrig){ setEditStatus("还没调整，不用清。"); return; }
+    pushUndo();
     state.editBase = cloneCanvas(state.editOrig);
     state.editAdd = blankLike(state.editBase); state.editErase = blankLike(state.editBase);
     $("expand").value = 0; $("expandOut").textContent = "0";
     $("feather").value = 0; $("featherOut").textContent = "0 px";
-    commitEdit();
-    setEditStatus("调整已清除，回到载入时的掩码。");
+    commitEdit(); saveEditSession();
+    setEditStatus("调整已清除，回到载入时的掩码。撤回上一步能恢复。");
   });
   $("editApplyAllBtn").addEventListener("click", applyEditToAll);
 }
@@ -1872,6 +2152,7 @@ async function applyEditToAll(){
       await new Promise(function(r){ setTimeout(r, 0); });
     }
     if (masks.length) state.videoMasks = masks;
+    state.editSessions = {}; state.editUndo = [];
     await seekTo(backTo);
     loadEditFrame();
     setEditStatus("已应用到全部 " + masks.length + " 帧（抽帧掩码，帧间套用）。点「渲染」看效果。");
