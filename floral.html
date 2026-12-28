@@ -300,7 +300,7 @@ a{color:var(--pink)}
           <button class="btn pink" id="renderBtn" type="button">渲染</button>
           <button class="btn" id="compareBtn" type="button">按住看原图</button>
           <button class="btn" id="invertBtn" type="button" aria-pressed="false">反选人物/背景</button>
-          <button class="btn" id="exportBtn" type="button" disabled>导出 PNG 图片</button>
+          <button class="btn" id="exportBtn" type="button" disabled>导出 PNG</button>
         </div>
         <div class="progress" id="progress"><i id="progressBar"></i></div>
         <p class="status" id="status" aria-live="polite"></p>
@@ -862,6 +862,7 @@ function markDirty(msg){
   state.rendered=false; state.compare=false;
   stopVideoLoop();
   $("exportBtn").disabled=true;
+  updateExportBtn(state.kind);
   drawPlaceholder();
   setStatus(msg||"已改动。点预览区的「渲染」看效果。");
 }
@@ -891,12 +892,21 @@ function drawPreview(){
 function setStatus(msg, err){
   var s = $("status"); s.textContent = msg || ""; s.className = "status" + (err?" err":"");
 }
+function fileKindOf(type, name){
+  type = type || ""; name = (name || "").toLowerCase();
+  if (type.indexOf("video")===0 || /\.(mp4|mov|webm|m4v|avi|mkv)$/.test(name)) return "video";
+  if (type.indexOf("image")===0 || /\.(png|jpe?g|gif|webp|bmp|avif|heic|heif)$/.test(name)) return "image";
+  return "";
+}
+function updateExportBtn(kind){
+  $("exportBtn").textContent = kind==="video" ? "导出视频 WebM" : "导出 PNG";
+}
 function refreshChrome(){
   $("badge").textContent = state.rendered ? ((state.invert?"已反选 · ":"")+"人物 · "+STYLE_NAMES[state.personStyle]+" / 背景 · "+STYLE_NAMES[state.bgStyle]+" · "+(currentMask()?"WebGPU 抠图":"算法抠图")) : "未渲染";
   $("exportBtn").disabled = !state.rendered || state.exporting;
   $("stageTitle").textContent = "五、预览导出 · " + state.name;
   $("transport").className = "transport" + (state.kind==="video" ? " on" : "");
-  $("exportBtn").textContent = state.kind==="video" ? "导出 WebM 视频" : "导出 PNG 图片";
+  updateExportBtn(state.kind);
   document.querySelectorAll(".chip").forEach(function(ch){
     var cur = ch.dataset.region==="person" ? state.personStyle : state.bgStyle;
     ch.setAttribute("aria-pressed", ch.dataset.style===cur ? "true":"false");
@@ -990,11 +1000,13 @@ function refreshLibrary(){
 var currentURL = null;
 function loadBlob(blob, name){
   state.rendered=false;
+  var fk = fileKindOf(blob.type, name);
+  if (fk){ state.kind=fk; updateExportBtn(fk); $("exportBtn").disabled=true; }
   clearMask(true);
   if (currentURL) URL.revokeObjectURL(currentURL);
   currentURL = URL.createObjectURL(blob);
   stopVideoLoop();
-  if (blob.type.indexOf("video") === 0){
+  if (fk === "video"){
     video.src = currentURL;
     video.onloadedmetadata = function(){
       state.kind="video"; state.source=video;
@@ -1005,7 +1017,7 @@ function loadBlob(blob, name){
     };
     video.onseeked = function(){ if (state.rendered && video.paused) drawPreview(); else if (!state.rendered) drawPlaceholder(); };
     video.onerror = function(){ setStatus("这个视频格式浏览器播不了，换 MP4 或 WebM 试试。", true); };
-  } else if (blob.type.indexOf("image") === 0){
+  } else if (fk === "image"){
     var img = new Image();
     img.onload = function(){
       state.kind="image"; state.source=img;
@@ -1020,7 +1032,7 @@ function loadBlob(blob, name){
 }
 function showFileNotice(name, type, size, saved){
   var el=$("fileNotice"); if(!el) return;
-  var kind=type.indexOf("video")===0?"视频":"图片";
+  var kind=fileKindOf(type,name)==="video"?"视频":"图片";
   el.innerHTML="";
   var b=document.createElement("b"); b.textContent="已放入"+kind+"：";
   el.appendChild(b);
@@ -1029,7 +1041,7 @@ function showFileNotice(name, type, size, saved){
 }
 function handleFile(file){
   if (!file) return;
-  if (file.type.indexOf("image")!==0 && file.type.indexOf("video")!==0){
+  if (!fileKindOf(file.type, file.name)){
     setStatus("只支持图片和视频文件。", true); return;
   }
   state.invert=false; syncInvertBtn();
@@ -1038,7 +1050,7 @@ function handleFile(file){
   saveToLibrary(file, file.name, "source").then(function(){
     showFileNotice(file.name, file.type, file.size, true);
   });
-  setStatus("已放入"+(file.type.indexOf("video")===0?"视频":"图片")+"「"+file.name+"」，已存本地。下一步选纹理，预览在页面最后，点「渲染」才出图。");
+  setStatus("已放入"+(fileKindOf(file.type,file.name)==="video"?"视频":"图片")+"「"+file.name+"」，已存本地。下一步选纹理，预览在页面最后，点「渲染」才出图。");
   var step=$("stepStyle");
   if(step) setTimeout(function(){ step.scrollIntoView({behavior:"smooth",block:"start"}); },350);
 }
