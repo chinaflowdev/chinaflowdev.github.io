@@ -288,17 +288,21 @@ a{color:var(--pink)}
 
       <section class="panel">
         <h2>三、抠图（可选）</h2>
-        <p class="hint">三选一，默认本地。WebGPU 在浏览器本地识别人物，含衣服、头发、四肢，第一次要下载模型约 110 MB，之后浏览器会缓存。算法也在本地，不下模型。第三方用你自己的 Modal 云端处理，要先部署，见下面。</p>
+        <p class="hint">三选一，默认本地。WebGPU 在浏览器本地识别人物，含衣服、头发、四肢，第一次要下载模型约 110 MB，之后浏览器会缓存。算法也在本地，不下模型。第三方用你自己的云端处理，支持 Colab 和 Modal，要先部署，见下面。</p>
         <div class="checks" role="radiogroup" aria-label="抠图方式">
           <label class="check"><input type="radio" name="cutMethod" value="webgpu" checked> WebGPU 本地</label>
           <label class="check"><input type="radio" name="cutMethod" value="algo"> 算法本地</label>
-          <label class="check"><input type="radio" name="cutMethod" value="cloud"> 第三方云端（你自己的 Modal）</label>
+          <label class="check"><input type="radio" name="cutMethod" value="cloud"> 第三方云端（你自己的 Colab / Modal）</label>
         </div>
         <div class="cloud-panel" id="cloudPanel" hidden>
-          <p class="note">第三方用你自己的 Modal 账号跑，费你自己的额度，图片或视频帧只上传到你自己的云端。没部署先按下面部署，部署完把接口地址填进来，地址只存你浏览器本地。</p>
+          <p class="note">第三方用你自己的云端跑，费你自己的额度，图片或视频帧只上传到你自己的云端。Colab 免费但每次要开着跑，Modal 部署一次长期用。没部署先按下面部署，部署完把接口地址填进来，地址只存你浏览器本地。</p>
+          <div class="checks" role="radiogroup" aria-label="云端类型">
+            <label class="check"><input type="radio" name="cloudProvider" value="colab" checked> Colab（免费）</label>
+            <label class="check"><input type="radio" name="cloudProvider" value="modal"> Modal（长期）</label>
+          </div>
           <div class="ctl">
-            <label for="cloudUrl">你的 Modal 接口地址</label>
-            <input type="url" id="cloudUrl" placeholder="https://你的工作区--floral-seg-web-seg-web.modal.run/segment" autocomplete="off" spellcheck="false">
+            <label for="cloudUrl" id="cloudUrlLabel">你的 Colab 接口地址</label>
+            <input type="url" id="cloudUrl" placeholder="https://xxxx.trycloudflare.com/segment" autocomplete="off" spellcheck="false">
             <p class="note" id="cloudUrlNote">还没填地址。先部署，再把地址填进来。</p>
           </div>
           <div class="row">
@@ -307,8 +311,101 @@ a{color:var(--pink)}
             <button class="btn ghost" id="cloudCopyScriptBtn" type="button">复制部署脚本</button>
             <button class="btn ghost" id="cloudDownloadScriptBtn" type="button">下载部署脚本</button>
           </div>
-          <details>
-            <summary>部署说明（一次，约五分钟）</summary>
+          <details id="cloudColabHelp">
+            <summary>Colab 部署说明（每次用前跑一次）</summary>
+            <ol>
+              <li>打开 <a href="https://colab.research.google.com" target="_blank" rel="noopener">colab.research.google.com</a>，新建笔记本。菜单「运行时」→「更改运行时类型」，选 T4 GPU。</li>
+              <li>点上面「复制部署脚本」，粘贴到一个代码单元格，运行。第一次装包下模型约两三分钟。</li>
+              <li>输出里有一行接口地址，形如 <code>https://xxxx.trycloudflare.com/segment</code>。复制填到上面输入框，点保存。</li>
+              <li>回到这里选第三方，点开始抠图。抠图期间 Colab 页别关、单元格别停，停了地址失效，要重跑换新地址。</li>
+            </ol>
+            <textarea id="cloudScriptColab" readonly aria-label="Colab 部署脚本"># Colab 抠图服务：整段粘贴到 Colab 一个代码单元格运行（先开 T4 GPU）
+# 跑起来后输出一行 https://xxxx.trycloudflare.com 地址，
+# 在后面加 /segment 填回风格转换器页面。单元格别停，停了地址就失效。
+import subprocess, sys
+subprocess.check_call([sys.executable, "-m", "pip", "install", "-q",
+                       "transformers", "fastapi", "uvicorn", "pillow"])
+
+import base64, io, os, re, threading, urllib.request
+import numpy as np
+import torch
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from PIL import Image
+from transformers import SegformerForSemanticSegmentation, SegformerImageProcessor
+import uvicorn
+
+dev = "cuda" if torch.cuda.is_available() else "cpu"
+print("device:", dev, torch.cuda.get_device_name(0) if dev == "cuda" else "")
+name = "mattmdjaga/segformer_b2_clothes"
+proc = SegformerImageProcessor.from_pretrained(name)
+model = SegformerForSemanticSegmentation.from_pretrained(name).to(dev).eval()
+
+api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+api.add_middleware(
+    CORSMiddleware,
+    allow_origins=["https://chinaflowdev.github.io",
+                   "http://localhost:8000", "http://127.0.0.1:8000"],
+    allow_methods=["POST", "GET"],
+    allow_headers=["content-type"],
+)
+
+@api.get("/")
+def health():
+    return {"ok": True, "device": dev}
+
+@api.post("/segment")
+def segment(payload: dict):
+    images = payload.get("images") or []
+    if not images or len(images) > 90:
+        raise HTTPException(400, "images 1..90")
+    masks = []
+    for b64 in images:
+        try:
+            raw = base64.b64decode(b64, validate=True)
+            if len(raw) > 4000000:
+                raise ValueError("image too large")
+            im = Image.open(io.BytesIO(raw)).convert("RGB")
+        except Exception:
+            raise HTTPException(400, "bad image")
+        if max(im.size) > 1280:
+            im.thumbnail((1280, 1280))
+        inp = proc(images=im, return_tensors="pt").to(dev)
+        with torch.no_grad():
+            logits = model(**inp).logits
+        up = torch.nn.functional.interpolate(
+            logits, size=im.size[::-1], mode="bilinear", align_corners=False)
+        lab = up.argmax(1)[0].cpu().numpy()
+        mask = ((lab != 0) * 255).astype(np.uint8)
+        buf = io.BytesIO()
+        Image.fromarray(mask).save(buf, format="PNG")
+        masks.append(base64.b64encode(buf.getvalue()).decode())
+    return {"masks": masks, "device": dev}
+
+threading.Thread(
+    target=lambda: uvicorn.run(api, host="127.0.0.1", port=8000, log_level="warning"),
+    daemon=True).start()
+
+if not os.path.exists("cloudflared"):
+    urllib.request.urlretrieve(
+        "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64",
+        "cloudflared")
+    os.chmod("cloudflared", 0o755)
+
+tun = subprocess.Popen(
+    ["./cloudflared", "tunnel", "--url", "http://127.0.0.1:8000", "--no-autoupdate"],
+    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+for line in tun.stdout:
+    m = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", line)
+    if m:
+        print("\n接口地址（加 /segment 填回页面）：")
+        print(m.group(0) + "/segment")
+        print("单元格保持运行，抠图期间别关 Colab 页。\n")
+        break
+tun.wait()</textarea>
+          </details>
+          <details id="cloudModalHelp" hidden>
+            <summary>Modal 部署说明（一次，约五分钟）</summary>
             <ol>
               <li>注册 <a href="https://modal.com" target="_blank" rel="noopener">modal.com</a>，绑卡开通 GPU。每月有免费额度，用多少扣多少，闲置自动缩容不计费。</li>
               <li>本机装 Modal：<code>pip install modal</code>，再跑 <code>modal setup</code> 登录你自己的账号。</li>
@@ -317,7 +414,7 @@ a{color:var(--pink)}
               <li>部署输出里有一行 web 地址，形如 <code>https://你的工作区--floral-seg-web-seg-web.modal.run</code>。在后面加 <code>/segment</code>，填到上面输入框，点保存。</li>
               <li>回到这里选第三方，点开始抠图。第一次云端冷启动约一分钟，之后快。</li>
             </ol>
-            <textarea id="cloudScript" readonly aria-label="Modal 部署脚本">import modal
+            <textarea id="cloudScriptModal" readonly aria-label="Modal 部署脚本">import modal
 
 app = modal.App("floral-seg-web")
 img = (
@@ -1918,10 +2015,15 @@ function cutMethod(){
   var r = document.querySelector('input[name="cutMethod"]:checked');
   return r ? r.value : "webgpu";
 }
-var CLOUD_URL_KEY = "floral-cloud-seg-url";
+function cloudProvider(){
+  var r = document.querySelector('input[name="cloudProvider"]:checked');
+  return r ? r.value : "colab";
+}
+function cloudProviderName(){ return cloudProvider() === "modal" ? "Modal" : "Colab"; }
+function cloudUrlKey(){ return "floral-cloud-seg-url-" + cloudProvider(); }
 function cloudSegUrl(){
   var v = "";
-  try { v = (localStorage.getItem(CLOUD_URL_KEY) || "").trim(); } catch(e){}
+  try { v = (localStorage.getItem(cloudUrlKey()) || "").trim(); } catch(e){}
   return v;
 }
 function normalizeCloudUrl(v){
@@ -1935,11 +2037,19 @@ function normalizeCloudUrl(v){
 function syncCloudPanel(){
   var saved = cloudSegUrl();
   var input = $("cloudUrl");
-  if (input && document.activeElement !== input) input.value = saved;
+  if (input) {
+    input.value = saved;
+    input.placeholder = cloudProvider() === "modal"
+      ? "https://你的工作区--floral-seg-web-seg-web.modal.run/segment"
+      : "https://xxxx.trycloudflare.com/segment";
+  }
+  $("cloudUrlLabel").textContent = "你的 " + cloudProviderName() + " 接口地址";
+  $("cloudColabHelp").hidden = cloudProvider() !== "colab";
+  $("cloudModalHelp").hidden = cloudProvider() !== "modal";
   var note = $("cloudUrlNote");
   if (note) note.textContent = saved
-    ? "已保存你的接口地址，只存浏览器本地。选第三方点开始抠图，帧上传到你自己的 Modal。"
-    : "还没填地址。先按下面部署，再把地址填进来保存。";
+    ? "已保存你的 " + cloudProviderName() + " 接口地址，只存浏览器本地。点开始抠图，帧上传到你自己的云端。"
+    : "还没填地址。先按下面部署 " + cloudProviderName() + "，再把地址填进来保存。";
 }
 function canvasToB64(c){
   return new Promise(function(resolve){
@@ -1976,7 +2086,7 @@ async function cloudSegment(canvases){
   var timer = setTimeout(function(){ ctrl.abort(); }, 240000);
   try {
     var url = cloudSegUrl();
-    if (!url) throw new Error("还没填你的 Modal 接口地址。先部署，再在第三方面板里填地址保存");
+    if (!url) throw new Error("还没填你的云端接口地址。先部署 Colab 或 Modal，再在第三方面板里填地址保存");
     var res = await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -2038,17 +2148,17 @@ async function runCloudCutout(){
   if (!cloudSegUrl()){
     $("cloudPanel").hidden = false;
     $("cloudUrl").focus();
-    throw new Error("还没填你的 Modal 接口地址。先按部署说明部署到你自己的 Modal，再填地址保存");
+    throw new Error("还没填你的云端接口地址。先按部署说明部署到你自己的 Colab 或 Modal，再填地址保存");
   }
-  setCutStatus("上传到你自己的 Modal 抠图中，第一次冷启动慢，可能等一分钟…");
+  setCutStatus("上传到你自己的云端抠图中，第一次启动慢，可能等一分钟…");
   await runCutoutFrames(async function(frames){
     var masks = [];
     for (var i = 0; i < frames.length; i += 15){
-      setCutStatus("你的 Modal 抠图中 " + Math.min(i + 15, frames.length) + " / " + frames.length + " 帧…");
+      setCutStatus("你的云端抠图中 " + Math.min(i + 15, frames.length) + " / " + frames.length + " 帧…");
       masks = masks.concat(await cloudSegment(frames.slice(i, i + 15)));
     }
     return masks;
-  }, "第三方云端抠图（你的 Modal）");
+  }, "第三方云端抠图（你的 " + cloudProviderName() + "）");
 }
 async function runCutout(){
   if (state.cutting || autoTrack.running || state.exporting || !state.source) return;
@@ -3988,27 +4098,34 @@ document.querySelectorAll('input[name="cutMethod"]').forEach(function(r){
 });
 $("cloudSaveBtn").addEventListener("click", function(){
   var v = normalizeCloudUrl($("cloudUrl").value);
-  if (!v){ $("cloudUrlNote").textContent = "地址不对。要 https 开头，形如 https://你的工作区--floral-seg-web-seg-web.modal.run/segment"; return; }
-  try { localStorage.setItem(CLOUD_URL_KEY, v); } catch(e){}
+  if (!v){ $("cloudUrlNote").textContent = "地址不对。要 https 开头，Colab 形如 https://xxxx.trycloudflare.com/segment，Modal 形如 https://你的工作区--floral-seg-web-seg-web.modal.run/segment"; return; }
+  try { localStorage.setItem(cloudUrlKey(), v); } catch(e){}
   $("cloudUrl").value = v;
   syncCloudPanel();
-  setCutStatus("已保存你的 Modal 接口地址。点开始抠图，帧上传到你自己的云端。");
+  setCutStatus("已保存你的 " + cloudProviderName() + " 接口地址。点开始抠图，帧上传到你自己的云端。");
 });
 $("cloudClearBtn").addEventListener("click", function(){
-  try { localStorage.removeItem(CLOUD_URL_KEY); } catch(e){}
+  try { localStorage.removeItem(cloudUrlKey()); } catch(e){}
   $("cloudUrl").value = "";
   syncCloudPanel();
 });
+function cloudScriptEl(){ return $(cloudProvider() === "modal" ? "cloudScriptModal" : "cloudScriptColab"); }
+document.querySelectorAll('input[name="cloudProvider"]').forEach(function(r){
+  r.addEventListener("change", syncCloudPanel);
+});
 $("cloudCopyScriptBtn").addEventListener("click", async function(){
-  var t = $("cloudScript").value;
-  try { await navigator.clipboard.writeText(t); setCutStatus("部署脚本已复制。存成 modal_seg_web.py，再跑 modal deploy modal_seg_web.py。"); }
-  catch(e){ $("cloudScript").select(); document.execCommand("copy"); setCutStatus("部署脚本已复制。"); }
+  var t = cloudScriptEl().value;
+  var hint = cloudProvider() === "modal"
+    ? "部署脚本已复制。存成 modal_seg_web.py，再跑 modal deploy modal_seg_web.py。"
+    : "Colab 脚本已复制。粘贴到 Colab 代码单元格运行，输出地址填回来。";
+  try { await navigator.clipboard.writeText(t); setCutStatus(hint); }
+  catch(e){ cloudScriptEl().select(); document.execCommand("copy"); setCutStatus(hint); }
 });
 $("cloudDownloadScriptBtn").addEventListener("click", function(){
-  var blob = new Blob([$("cloudScript").value], { type: "text/x-python" });
+  var blob = new Blob([cloudScriptEl().value], { type: "text/x-python" });
   var a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = "modal_seg_web.py";
+  a.download = cloudProvider() === "modal" ? "modal_seg_web.py" : "colab_seg.py";
   a.click();
   setTimeout(function(){ URL.revokeObjectURL(a.href); }, 1000);
 });
