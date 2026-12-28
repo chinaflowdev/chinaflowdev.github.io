@@ -208,6 +208,16 @@ a{color:var(--pink)}
 .frame-nav .btn{flex:0 0 auto}
 .frame-nav input[type="range"]{flex:1 1 auto;min-width:0}
 .frame-label{font-size:13px;color:var(--muted);margin-top:6px}
+.review-box{display:none;margin-top:12px}
+.review-box.on{display:block}
+.review-canvas{width:100%;height:auto;display:block;border-radius:4px;border:1px solid var(--line);background:#f4eee1}
+.review-steps{color:var(--muted);font-size:13px;line-height:1.9;margin:0 0 10px;padding-left:20px}
+.mark-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.mark-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #d9b8c2;background:#fdf3f5;border-radius:999px;padding:5px 6px 5px 12px;font-size:13px;cursor:pointer;min-height:36px}
+.mark-chip.auto{border-color:var(--line);background:#fffefa}
+.mark-chip b{color:var(--pink);font-weight:600}
+.mark-chip .x{border:none;background:transparent;color:var(--muted);padding:2px 6px;min-height:0;cursor:pointer}
+
 .btn[disabled]{opacity:.45;cursor:default}
 /* 选帧弹窗 */
 .frame-pick-backdrop{position:fixed;inset:0;z-index:1100;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(43,38,32,.48);backdrop-filter:blur(3px)}
@@ -348,6 +358,38 @@ a{color:var(--pink)}
             <button class="btn ghost" id="autoTrackStopBtn" type="button" disabled>停止</button>
           </div>
           <div class="progress" id="trackProgress"><i id="trackProgressBar"></i></div>
+        </div>
+        <div class="ctl">
+          <label>逐帧检查找瑕疵（自动识别后）</label>
+          <ol class="review-steps">
+            <li>点「开始检查」，播放看粉色掩码贴不贴人物。</li>
+            <li>哪帧抠错了，暂停点「标记问题帧」。面积或位置跳变的帧会先自动标成疑似。</li>
+            <li>点下面的问题帧，跳到那帧用画笔、魔法选区修好。</li>
+            <li>修完点「重新跟踪该段」，从修好的帧重新抠前后一段。</li>
+            <li>没问题了，去页面最后点「渲染」，再导出。</li>
+          </ol>
+          <div class="row">
+            <button class="btn primary" id="reviewToggleBtn" type="button">开始检查</button>
+            <button class="btn" id="reviewMarkBtn" type="button">标记问题帧</button>
+          </div>
+          <div class="review-box" id="reviewBox">
+            <canvas class="review-canvas" id="reviewCanvas" width="640" height="420"></canvas>
+            <div class="frame-nav">
+              <button class="btn" id="reviewPrevBtn" type="button">上一采样帧</button>
+              <button class="btn" id="reviewPlayBtn" type="button">▶ 播放</button>
+              <button class="btn" id="reviewNextBtn" type="button">下一采样帧</button>
+            </div>
+            <div class="frame-nav">
+              <input type="range" id="reviewSeek" min="0" max="1000" step="1" value="0" aria-label="检查进度">
+            </div>
+            <p class="frame-label" id="reviewLabel">还没开始检查。</p>
+          </div>
+          <div class="mark-list" id="reviewMarkList"></div>
+          <div class="row" style="margin-top:10px">
+            <button class="btn pink" id="reviewRetrackBtn" type="button">重新跟踪该段</button>
+            <button class="btn ghost" id="reviewClearMarksBtn" type="button">清空标记</button>
+          </div>
+          <p class="cut-status" id="reviewStatus" aria-live="polite">自动识别完成后会自动进入检查。也可以随时点「开始检查」。</p>
         </div>
         <p class="cut-status" id="editStatus" aria-live="polite">还没调整。点「载入当前帧」或直接在图上涂抹。</p>
       </section>
@@ -1682,6 +1724,7 @@ function syncInvertBtn(){
    entry for the current frame only (span 0.25s); other times keep their
    WebGPU masks or fall back to sampled algorithm cutout. */
 function resetEditState(){
+  if (typeof review !== "undefined"){ review.marks = {}; if (review.on) exitReview(); renderMarkList(); }
   state.editBase = null; state.editOrig = null;
   state.editAdd = null; state.editErase = null;
   state.editSessions = {}; state.editUndo = []; state.magicSeed = null;
@@ -2398,7 +2441,8 @@ function bindEdit(){
     setEditStatus("调整已清除，回到载入时的掩码。撤回上一步能恢复。");
   });
   $("editApplyRangeBtn").addEventListener("click", applyEditToRange);
-  $("autoTrackBtn").addEventListener("click", runAutoTrack);
+  $("autoTrackBtn").addEventListener("click", function(){ runAutoTrack(); });
+  bindReview();
   $("autoTrackStopBtn").addEventListener("click", function(){
     autoTrack.cancel = true;
     setEditStatus("正在停止，已抠的帧保留…");
@@ -2600,7 +2644,8 @@ function maskIoU(a, b){
   }
   return union ? inter / union : 0;
 }
-async function runAutoTrack(){
+async function runAutoTrack(opts){
+  opts = opts || {};
   if (autoTrack.running) return;
   if (state.kind !== "video" || !video.duration){
     setEditStatus("自动识别抠图是给视频的。先放入视频，在一帧把人物抠好再点。", true);
@@ -2610,6 +2655,9 @@ async function runAutoTrack(){
   saveEditSession(); commitEdit(); saveEditSession();
   var seedT = state.editTime, seedIdx = editFrameIndex(seedT);
   var dur = video.duration;
+  var rangeFrom = Math.max(0, opts.from != null ? opts.from : 0);
+  var rangeTo = Math.min(dur, opts.to != null ? opts.to : dur);
+  var isSegment = opts.from != null || opts.to != null;
   var longSide = 320;
   var scale = Math.min(1, longSide / Math.max(state.sw, state.sh));
   var w = Math.max(8, Math.round(state.sw * scale));
@@ -2624,7 +2672,7 @@ async function runAutoTrack(){
   var expand = +$("expand").value, feather = +$("feather").value;
   var step = Math.max(0.2, dur / 150);
   var grid = [];
-  for (var t = 0; t < dur; t += step) grid.push(Math.min(t, Math.max(0, dur - 0.05)));
+  for (var t = 0; t < dur; t += step){ var gt0 = Math.min(t, Math.max(0, dur - 0.05)); if (gt0 >= rangeFrom - step*0.4 && gt0 <= rangeTo + step*0.4) grid.push(gt0); }
   if (!grid.length) grid = [0];
   var forward = grid.filter(function(gt){ return gt > seedT + step * 0.4; });
   var backward = grid.filter(function(gt){ return gt < seedT - step * 0.4; }).reverse();
@@ -2714,8 +2762,11 @@ async function runAutoTrack(){
     await walk(forward);
     if (!autoTrack.cancel) await walk(backward);
   } finally {
-    // keep manual edits, replace sampled masks with tracked ones
-    var kept = state.videoMasks.filter(function(m){ return m.edited; });
+    // keep manual edits; replace sampled masks only inside the tracked
+    // range, so re-tracking one segment leaves the rest untouched
+    var kept = state.videoMasks.filter(function(m){
+      return m.edited || m.t < rangeFrom - step * 0.6 || m.t > rangeTo + step * 0.6;
+    });
     state.videoMasks = kept.concat(tracked).sort(function(a, b){ return a.t - b.t; });
     autoTrack.running = false;
     $("autoTrackBtn").disabled = false;
@@ -2729,8 +2780,270 @@ async function runAutoTrack(){
     setEditStatus(autoTrack.cancel
       ? "已停止。抠好的 " + tracked.length + " 帧保留，手动改过的帧没动。点「渲染」看效果。"
       : "自动识别完成：" + tracked.length + " 帧" + (useModel ? "（WebGPU 模型" + (corrected ? "，算法修正 " + corrected + " 帧" : "") + "）" : "（算法跟踪）") +
-        "。哪帧不对就选那帧涂抹修正。点「渲染」看效果。");
+        "。下一步逐帧检查找瑕疵，检查区在下面。");
+    if (!autoTrack.cancel && tracked.length){
+      if (isSegment){
+        Object.keys(review.marks).forEach(function(k){
+          var mt = review.marks[k].t;
+          if (mt >= rangeFrom && mt <= rangeTo) delete review.marks[k];
+        });
+        renderMarkList();
+        setReviewStatus("这一段已重新跟踪，段内标记清掉。继续播放检查，还有问题就再标记；没问题去页面最后渲染导出。");
+      } else {
+        detectSuspectFrames();
+      }
+      enterReview();
+      var rb = $("reviewBox");
+      if (rb) rb.scrollIntoView({ behavior:"smooth", block:"center" });
+    }
   }
+}
+/* ---------- review mode: find flaws frame by frame ----------
+   Play the video with the mask tinted pink, mark problem frames
+   (suspect jumps are pre-marked), jump to a marked frame to fix it
+   by hand, then re-track just that segment from the fixed frame. */
+var review = { on:false, raf:0, marks:{}, dragging:false };
+function setReviewStatus(msg, err){
+  var el = $("reviewStatus"); if (!el) return;
+  el.textContent = msg || "";
+  el.className = "cut-status" + (err ? " err" : "");
+}
+function sortedMarks(){
+  return Object.keys(review.marks).map(function(k){ return review.marks[k]; })
+    .sort(function(a, b){ return a.t - b.t; });
+}
+function renderMarkList(){
+  var list = $("reviewMarkList");
+  if (!list) return;
+  list.innerHTML = "";
+  var marks = sortedMarks();
+  if (!marks.length){
+    var span = document.createElement("span");
+    span.className = "frame-label";
+    span.textContent = "还没有标记问题帧。播放时发现抠错，暂停点「标记问题帧」。";
+    list.appendChild(span);
+    return;
+  }
+  marks.forEach(function(m){
+    var chip = document.createElement("span");
+    chip.className = "mark-chip" + (m.auto ? " auto" : "");
+    var b = document.createElement("b");
+    b.textContent = (m.auto ? "疑似 " : "问题 ") + m.t.toFixed(1) + "s";
+    chip.appendChild(b);
+    if (m.reason) chip.appendChild(document.createTextNode(m.reason));
+    chip.title = "点这里跳到这一帧手动修";
+    chip.addEventListener("click", function(){ jumpToProblemFrame(m); });
+    var x = document.createElement("button");
+    x.type = "button"; x.className = "x"; x.textContent = "✕";
+    x.setAttribute("aria-label", "去掉这个标记");
+    x.addEventListener("click", function(ev){
+      ev.stopPropagation();
+      delete review.marks[m.idx];
+      renderMarkList(); drawReviewFrame();
+      setReviewStatus("标记去掉了。继续播放检查。");
+    });
+    chip.appendChild(x);
+    list.appendChild(chip);
+  });
+}
+function detectSuspectFrames(){
+  // pre-mark sampled frames whose mask area or position jumps versus
+  // the previous sampled frame: those are where tracking usually broke
+  var masks = state.videoMasks.slice().sort(function(a, b){ return a.t - b.t; });
+  if (masks.length < 2) return 0;
+  var w = 160, scale = w / Math.max(1, state.sw);
+  var h = Math.max(8, Math.round(state.sh * scale));
+  var prev = null, prevArea = 0, found = 0;
+  masks.forEach(function(m){
+    var arr = maskArrayFromCanvas(m.canvas, w, h);
+    var area = 0; arr.forEach(function(v){ area += v; });
+    if (prev && !m.edited){
+      var reason = "";
+      if (area === 0 && prevArea > 0) reason = "掩码没了";
+      else if (prevArea > 0 && (area > prevArea * 1.55 || area < prevArea * 0.55)) reason = "面积跳变";
+      else if (area > 0 && prevArea > 0 && maskIoU(arr, prev) < 0.32) reason = "位置跳变";
+      if (reason){
+        var idx = editFrameIndex(m.t);
+        if (!review.marks[idx]){
+          review.marks[idx] = { idx:idx, t:m.t, auto:true, reason:reason };
+          found++;
+        }
+      }
+    }
+    prev = arr; prevArea = area;
+  });
+  renderMarkList();
+  if (found) setReviewStatus("自动标了 " + found + " 个疑似问题帧（面积或位置跳变）。点播放逐帧看，点标记跳过去修。");
+  return found;
+}
+function drawReviewFrame(){
+  var c = $("reviewCanvas");
+  if (!c || !state.source || state.kind !== "video") return;
+  var maxW = 720, scale = Math.min(1, maxW / state.sw);
+  c.width = Math.round(state.sw * scale); c.height = Math.round(state.sh * scale);
+  var ctx = c.getContext("2d");
+  ctx.drawImage(state.source, 0, 0, state.sw, state.sh, 0, 0, c.width, c.height);
+  var entry = currentMaskEntry();
+  if (entry && entry.canvas){
+    var tint = document.createElement("canvas");
+    tint.width = c.width; tint.height = c.height;
+    var tc = tint.getContext("2d");
+    tc.drawImage(entry.canvas, 0, 0, c.width, c.height);
+    tc.globalCompositeOperation = "source-in";
+    tc.fillStyle = "rgba(198,93,123,0.48)";
+    tc.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(tint, 0, 0);
+  }
+  var t = video.currentTime || 0, dur = video.duration || 0;
+  var idx = editFrameIndex(t);
+  var mark = review.marks[idx];
+  $("reviewLabel").textContent = "第 " + (idx + 1) + " / " + editFrameCount() + " 帧 · " +
+    t.toFixed(2) + " / " + dur.toFixed(2) + " 秒" +
+    (entry ? " · " + (entry.label || "掩码") : " · 这一帧没有掩码") +
+    (mark ? " · 已标记" + (mark.auto ? "疑似" : "问题") + "帧" : "");
+  if (dur > 0 && !review.dragging) $("reviewSeek").value = Math.round(t / dur * 1000);
+  $("reviewPlayBtn").textContent = video.paused ? "▶ 播放" : "⏸ 暂停";
+  $("reviewMarkBtn").textContent = mark ? "取消标记这一帧" : "标记问题帧";
+}
+function reviewLoop(){
+  if (!review.on || video.paused || video.ended){
+    drawReviewFrame();
+    return;
+  }
+  drawReviewFrame();
+  updateTime();
+  review.raf = requestAnimationFrame(reviewLoop);
+}
+function enterReview(){
+  if (state.kind !== "video" || !video.duration){
+    setReviewStatus("先放入视频，自动识别后再检查。", true);
+    return;
+  }
+  review.on = true;
+  stopVideoLoop();
+  $("reviewBox").classList.add("on");
+  $("reviewToggleBtn").textContent = "退出检查";
+  renderMarkList();
+  drawReviewFrame();
+  if (!sortedMarks().length)
+    setReviewStatus("检查中：点播放看粉色掩码贴不贴人物。抠错就暂停，点「标记问题帧」。");
+}
+function exitReview(){
+  review.on = false;
+  cancelAnimationFrame(review.raf);
+  if (!video.paused) video.pause();
+  $("reviewBox").classList.remove("on");
+  $("reviewToggleBtn").textContent = "开始检查";
+  setReviewStatus("已退出检查。标记保留，点问题帧还能跳过去修。");
+}
+async function jumpToProblemFrame(m){
+  if (video.paused === false) video.pause();
+  cancelAnimationFrame(review.raf);
+  await gotoEditFrame(m.idx);
+  var c = $("editCanvas");
+  if (c) c.scrollIntoView({ behavior:"smooth", block:"center" });
+  setEditStatus("已跳到问题帧（" + m.t.toFixed(2) + " 秒）。用画笔、魔法选区把人物修好，然后点下面「重新跟踪该段」。");
+  setReviewStatus("正在修 " + m.t.toFixed(1) + " 秒这一帧。修完点「重新跟踪该段」，从这一帧重新抠前后一段。");
+  drawReviewFrame();
+}
+function sampledTimes(){
+  var seen = {}, out = [];
+  state.videoMasks.forEach(function(m){
+    var k = m.t.toFixed(3);
+    if (!seen[k]){ seen[k] = 1; out.push(m.t); }
+  });
+  return out.sort(function(a, b){ return a - b; });
+}
+async function reviewStep(dir){
+  var times = sampledTimes();
+  if (!times.length){ setReviewStatus("还没有掩码。先自动识别抠图，再检查。", true); return; }
+  var t = video.currentTime || 0, target = null;
+  if (dir > 0){
+    for (var i = 0; i < times.length; i++) if (times[i] > t + 0.01){ target = times[i]; break; }
+    if (target == null) target = times[times.length - 1];
+  } else {
+    for (var j = times.length - 1; j >= 0; j--) if (times[j] < t - 0.01){ target = times[j]; break; }
+    if (target == null) target = times[0];
+  }
+  if (!video.paused) video.pause();
+  await seekTo(target);
+  updateTime(); drawReviewFrame();
+}
+async function retrackSegment(){
+  if (state.kind !== "video" || !video.duration){
+    setReviewStatus("先放入视频。", true); return;
+  }
+  if (!ensureEdit()) return;
+  var seedT = state.editTime;
+  // segment: seed frame ±2.5s, widened to cover the nearest marked
+  // cluster around it, so one fix re-tracks the whole bad stretch
+  var from = Math.max(0, seedT - 2.5), to = Math.min(video.duration, seedT + 2.5);
+  sortedMarks().forEach(function(m){
+    if (Math.abs(m.t - seedT) <= 3.5){
+      from = Math.min(from, Math.max(0, m.t - 1));
+      to = Math.max(to, Math.min(video.duration, m.t + 1));
+    }
+  });
+  setReviewStatus("重新跟踪 " + from.toFixed(1) + "–" + to.toFixed(1) + " 秒这一段，从修好的第 " +
+    (editFrameIndex(seedT) + 1) + " 帧出发…");
+  await runAutoTrack({ from:from, to:to });
+}
+function bindReview(){
+  $("reviewToggleBtn").addEventListener("click", function(){
+    if (review.on) exitReview(); else enterReview();
+  });
+  $("reviewPlayBtn").addEventListener("click", function(){
+    if (!review.on) enterReview();
+    if (video.paused){
+      if (video.ended) video.currentTime = 0;
+      video.play().then(function(){
+        drawReviewFrame();
+        review.raf = requestAnimationFrame(reviewLoop);
+      }).catch(function(){ setReviewStatus("播放被浏览器拦下了，再点一次。", true); });
+    } else {
+      video.pause(); drawReviewFrame();
+    }
+  });
+  $("reviewPrevBtn").addEventListener("click", function(){ reviewStep(-1); });
+  $("reviewNextBtn").addEventListener("click", function(){ reviewStep(1); });
+  $("reviewSeek").addEventListener("pointerdown", function(){
+    review.dragging = true;
+    if (!video.paused) video.pause();
+  });
+  $("reviewSeek").addEventListener("input", function(){
+    var dur = video.duration || 0;
+    if (!dur) return;
+    video.currentTime = (+$("reviewSeek").value / 1000) * dur;
+    drawReviewFrame();
+  });
+  ["pointerup", "pointercancel", "change"].forEach(function(ev){
+    $("reviewSeek").addEventListener(ev, function(){
+      review.dragging = false;
+      drawReviewFrame();
+    });
+  });
+  $("reviewMarkBtn").addEventListener("click", function(){
+    if (state.kind !== "video" || !video.duration){
+      setReviewStatus("先放入视频再标记。", true); return;
+    }
+    if (!review.on) enterReview();
+    var t = video.currentTime || 0, idx = editFrameIndex(t);
+    if (review.marks[idx]){
+      delete review.marks[idx];
+      setReviewStatus("这一帧的标记去掉了。继续播放检查。");
+    } else {
+      review.marks[idx] = { idx:idx, t:t, auto:false, reason:"" };
+      setReviewStatus("已标记 " + t.toFixed(1) + " 秒为问题帧。继续找，或点下面的标记跳过去修。");
+    }
+    renderMarkList(); drawReviewFrame();
+  });
+  $("reviewClearMarksBtn").addEventListener("click", function(){
+    review.marks = {};
+    renderMarkList(); drawReviewFrame();
+    setReviewStatus("标记清空。没问题就去页面最后渲染导出。");
+  });
+  $("reviewRetrackBtn").addEventListener("click", retrackSegment);
+  video.addEventListener("seeked", function(){ if (review.on) drawReviewFrame(); });
 }
 async function applyEditToRange(){
   if (state.kind !== "video"){ setEditStatus("图片不用选应用范围，改完点「渲染」就行。"); return; }
