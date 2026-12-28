@@ -231,7 +231,7 @@ a{color:var(--pink)}
         <div class="checks">
           <label class="check"><input type="checkbox" id="showMask"> 显示抠图范围</label>
         </div>
-        <p class="cut-status" id="cutStatus" aria-live="polite">还没抠图。默认只渲染人，先按主体近似。</p>
+        <p class="cut-status" id="cutStatus" aria-live="polite">还没用 WebGPU 抠图。渲染时自动用算法抠图认人。</p>
       </section>
 
       <section class="panel">
@@ -537,117 +537,112 @@ function drawSprite(ctx,img,x,y,size,angle){
 }
 
 
-/* 没抠图时认全人：背景多为浅色。先取边框中位色作背景样本，
-   凡与背景色差明显（饱和、偏暗、肤色、发色、草帽黄）都算人物候选；
-   闭运算连上头/手臂/腿与躯干，取中央连通块并补内部洞。 */
-function approxPersonMask(cells, cols, rows, p){
-  var x,y,i,j;
-  // border median = background sample (robust if person touches an edge)
+/* 算法抠图兜底（GrabCut 式）：边框作背景种子、中央远离背景色作前景种子，
+   前景/背景各建多簇颜色模型，迭代重估模型并按颜色似然+邻域平滑重分；
+   再闭运算、取中央连通域、补洞、边缘羽化。没选 WebGPU 抠图时自动用它。 */
+function grabCutMask(cells, cols, rows, p){
+  var x,y,i,j,n=cols*rows;
   var rs=[],gs=[],bs=[];
-  for(x=0;x<cols;x++){ [x,(rows-1)*cols+x].forEach(function(k){rs.push(cells[k].r);gs.push(cells[k].g);bs.push(cells[k].b);}); }
-  for(y=0;y<rows;y++){ [y*cols,y*cols+cols-1].forEach(function(k){rs.push(cells[k].r);gs.push(cells[k].g);bs.push(cells[k].b);}); }
+  for(x=0;x<cols;x++){[x,(rows-1)*cols+x].forEach(function(k){rs.push(cells[k].r);gs.push(cells[k].g);bs.push(cells[k].b);});}
+  for(y=0;y<rows;y++){[y*cols,y*cols+cols-1].forEach(function(k){rs.push(cells[k].r);gs.push(cells[k].g);bs.push(cells[k].b);});}
   function med(a){a.sort(function(u,v){return u-v;});return a[a.length>>1];}
-  var br=med(rs),bg2=med(gs),bb=med(bs);
-  var bgLum=(0.2126*br+0.7152*bg2+0.0722*bb)/255;
-  var cand=new Uint8Array(cols*rows);
+  var br=med(rs),bgc=med(gs),bb=med(bs);
+  var label=new Int8Array(n); // 1 fg, 0 bg, -1 unknown
   for(y=0;y<rows;y++)for(x=0;x<cols;x++){
     i=y*cols+x; var c=cells[i];
-    var dr=c.r-br,dg=c.g-bg2,db=c.b-bb;
-    var dist=Math.sqrt(dr*dr+dg*dg+db*db);           // 0..441
-    var skin = c.r>110 && c.r>c.g+12 && c.g>c.b+4 && c.r-c.b>28;      // face/arms/legs
-    var hair = c.lum<0.42 && c.sat<0.65;                              // dark hair/outline
-    var straw= c.r>130 && c.g>95 && c.r>c.b+45 && c.g>c.b+25;         // hat yellow
-    var sat  = c.sat>0.22 && dist>34;                                 // dress etc.
-    var dark = bgLum-c.lum>0.14 && dist>30;
-    var far  = dist>52;                                               // clearly not bg
-    if(far||sat||dark||skin||hair||straw) cand[i]=1;
-    // near-bg only counts if distinctly more saturated/darker than bg
-    if(dist<26 && !hair) cand[i]=0;
+    var dist=Math.sqrt((c.r-br)*(c.r-br)+(c.g-bgc)*(c.g-bgc)+(c.b-bb)*(c.b-bb));
+    var edge=(x<2||y<2||x>=cols-2||y>=rows-2);
+    var central=(x>cols*0.18&&x<cols*0.82&&y>rows*0.05&&y<rows*0.97);
+    var skin=c.r>110&&c.r>c.g+12&&c.g>c.b+4&&c.r-c.b>28;
+    var straw=c.r>130&&c.g>95&&c.r>c.b+45&&c.g>c.b+25;
+    if(edge&&dist<70) label[i]=0;
+    else if(central&&(dist>62||skin&&dist>34||straw&&dist>40)) label[i]=1;
+    else label[i]=-1;
   }
-  function dilate(m,r){
-    var o=new Uint8Array(m.length);
-    for(y=0;y<rows;y++)for(x=0;x<cols;x++){
-      var hit=0;
-      for(var dy=-r;dy<=r&&!hit;dy++)for(var dx=-r;dx<=r;dx++){
-        var nx=x+dx,ny=y+dy;
-        if(nx>=0&&ny>=0&&nx<cols&&ny<rows&&m[ny*cols+nx]){hit=1;break;}
-      }
-      o[y*cols+x]=hit;
+  function clusters(want,K){
+    var pts=[];
+    for(i=0;i<n;i++) if(label[i]===want) pts.push(cells[i]);
+    if(!pts.length) return [[br,bgc,bb]];
+    var cents=[];
+    for(var k=0;k<K;k++){var q=pts[Math.floor((k+0.5)*pts.length/K)];cents.push([q.r,q.g,q.b]);}
+    for(var it=0;it<6;it++){
+      var sum=cents.map(function(){return[0,0,0,0];});
+      pts.forEach(function(q){
+        var bi=0,bd=1e18;
+        cents.forEach(function(cen,ci){var d=(q.r-cen[0])*(q.r-cen[0])+(q.g-cen[1])*(q.g-cen[1])+(q.b-cen[2])*(q.b-cen[2]);if(d<bd){bd=d;bi=ci;}});
+        sum[bi][0]+=q.r;sum[bi][1]+=q.g;sum[bi][2]+=q.b;sum[bi][3]++;
+      });
+      cents=cents.map(function(cen,ci){return sum[ci][3]?[sum[ci][0]/sum[ci][3],sum[ci][1]/sum[ci][3],sum[ci][2]/sum[ci][3]]:cen;});
     }
-    return o;
+    return cents;
   }
-  function erode(m,r){
-    var o=new Uint8Array(m.length);
+  function nearest(c,cents){
+    var bd=1e18;
+    cents.forEach(function(cen){var d=(c.r-cen[0])*(c.r-cen[0])+(c.g-cen[1])*(c.g-cen[1])+(c.b-cen[2])*(c.b-cen[2]);if(d<bd)bd=d;});
+    return Math.sqrt(bd);
+  }
+  var sure=new Int8Array(n);
+  for(i=0;i<n;i++) sure[i]=label[i];
+  for(var round=0;round<4;round++){
+    var fgC=clusters(1,5), bgC=clusters(0,4);
+    var next=new Int8Array(n);
     for(y=0;y<rows;y++)for(x=0;x<cols;x++){
-      var all=1;
-      for(var dy=-r;dy<=r&&all;dy++)for(var dx=-r;dx<=r;dx++){
-        var nx=x+dx,ny=y+dy;
-        if(nx<0||ny<0||nx>=cols||ny>=rows||!m[ny*cols+nx]){all=0;break;}
-      }
-      o[y*cols+x]=all;
+      i=y*cols+x;
+      if(sure[i]===0&& (x<2||y<2||x>=cols-2||y>=rows-2)){next[i]=0;continue;}
+      var df=nearest(cells[i],fgC), db=nearest(cells[i],bgC);
+      var nb=0,cnt=0;
+      [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d){
+        var nx=x+d[0],ny=y+d[1];
+        if(nx>=0&&ny>=0&&nx<cols&&ny<rows&&label[ny*cols+nx]>=0){cnt++;if(label[ny*cols+nx]===1)nb++;}
+      });
+      var smooth=cnt?(nb/cnt-0.5)*36:0; // neighbour agreement, GrabCut smoothness term
+      next[i]=(db+smooth>df)?1:0;
     }
-    return o;
+    label=next;
   }
-  // closing (dilate then erode) bridges neck/wrist/ankle gaps; radius scales with grid
+  var cand=new Uint8Array(n);
+  for(i=0;i<n;i++) cand[i]=label[i]===1?1:0;
+  function dilate(m,r){var o=new Uint8Array(n);for(y=0;y<rows;y++)for(x=0;x<cols;x++){var hit=0;for(var dy=-r;dy<=r&&!hit;dy++)for(var dx=-r;dx<=r;dx++){var nx=x+dx,ny=y+dy;if(nx>=0&&ny>=0&&nx<cols&&ny<rows&&m[ny*cols+nx]){hit=1;break;}}o[y*cols+x]=hit;}return o;}
+  function erode(m,r){var o=new Uint8Array(n);for(y=0;y<rows;y++)for(x=0;x<cols;x++){var all=1;for(var dy=-r;dy<=r&&all;dy++)for(var dx=-r;dx<=r;dx++){var nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=cols||ny>=rows||!m[ny*cols+nx]){all=0;break;}}o[y*cols+x]=all;}return o;}
   var rad=Math.max(1,Math.round(Math.min(cols,rows)/36));
   var closed=erode(dilate(cand,rad),rad);
-  // connected components on closed mask; keep central ones, not only the biggest
-  var seen=new Uint8Array(cols*rows), comps=[];
-  for(i=0;i<closed.length;i++){
-    if(!closed[i]||seen[i]) continue;
-    var stack=[i], comp=[], sx=0, sy=0; seen[i]=1;
-    while(stack.length){
-      j=stack.pop(); comp.push(j); sx+=(j%cols)/cols; sy+=Math.floor(j/cols)/rows;
-      var jx=j%cols, jy=Math.floor(j/cols);
+  var seen=new Uint8Array(n),comps=[];
+  for(i=0;i<n;i++){
+    if(!closed[i]||seen[i])continue;
+    var stack=[i],comp=[],sx=0,sy=0;seen[i]=1;
+    while(stack.length){j=stack.pop();comp.push(j);sx+=(j%cols)/cols;sy+=Math.floor(j/cols)/rows;
+      var jx=j%cols,jy=Math.floor(j/cols);
       [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]].forEach(function(d){
-        var nx=jx+d[0], ny=jy+d[1];
-        if(nx<0||ny<0||nx>=cols||ny>=rows) return;
-        var k=ny*cols+nx;
-        if(closed[k]&&!seen[k]){seen[k]=1;stack.push(k);}
-      });
-    }
+        var nx=jx+d[0],ny=jy+d[1];if(nx<0||ny<0||nx>=cols||ny>=rows)return;
+        var k=ny*cols+nx;if(closed[k]&&!seen[k]){seen[k]=1;stack.push(k);}
+      });}
     comps.push({cells:comp,cx:sx/comp.length,cy:sy/comp.length});
   }
   comps.sort(function(a,b){return b.cells.length-a.cells.length;});
-  var mask=new Uint8Array(cols*rows);
-  if(!comps.length){
-    for(i=0;i<cells.length;i++) if(isFilled(cells[i],p)) mask[i]=1;
-    return mask;
-  }
-  var main=comps[0];
-  // bounding box of main comp, expanded: keep sizable comps whose centre lies in/near it
-  var minx=1,maxx=0,miny=1,maxy=0;
-  main.cells.forEach(function(k){
-    var kx=(k%cols)/cols, ky=Math.floor(k/cols)/rows;
-    if(kx<minx)minx=kx; if(kx>maxx)maxx=kx; if(ky<miny)miny=ky; if(ky>maxy)maxy=ky;
-  });
-  var padX=(maxx-minx)*0.45+0.06, padY=(maxy-miny)*0.35+0.06;
+  var mask=new Uint8Array(n);
+  if(!comps.length){for(i=0;i<n;i++)if(isFilled(cells[i],p))mask[i]=1;return mask;}
+  var main=comps[0],minx=1,maxx=0,miny=1,maxy=0;
+  main.cells.forEach(function(k){var kx=(k%cols)/cols,ky=Math.floor(k/cols)/rows;
+    if(kx<minx)minx=kx;if(kx>maxx)maxx=kx;if(ky<miny)miny=ky;if(ky>maxy)maxy=ky;});
+  var padX=(maxx-minx)*0.45+0.06,padY=(maxy-miny)*0.35+0.06;
   comps.forEach(function(cp,idx){
-    var keep = idx===0 ||
-      (cp.cells.length>=Math.max(4,cols*rows*0.0015) &&
-       cp.cx>minx-padX && cp.cx<maxx+padX && cp.cy>miny-padY && cp.cy<maxy+padY &&
-       cp.cx>0.08 && cp.cx<0.92);
-    if(keep) cp.cells.forEach(function(k){ if(cand[k]||closed[k]) mask[k]=1; });
+    var keep=idx===0||(cp.cells.length>=Math.max(4,n*0.0015)&&cp.cx>minx-padX&&cp.cx<maxx+padX&&cp.cy>miny-padY&&cp.cy<maxy+padY&&cp.cx>0.08&&cp.cx<0.92);
+    if(keep)cp.cells.forEach(function(k){mask[k]=1;});
   });
-  // fill holes: background flood from border; unreached zeros are interior -> person
-  var outside=new Uint8Array(cols*rows), q=[];
-  for(x=0;x<cols;x++){ q.push(x); q.push((rows-1)*cols+x); }
-  for(y=0;y<rows;y++){ q.push(y*cols); q.push(y*cols+cols-1); }
-  while(q.length){
-    j=q.pop();
-    if(outside[j]||mask[j]) continue;
-    outside[j]=1;
-    var ax=j%cols, ay=Math.floor(j/cols);
-    [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d){
-      var nx=ax+d[0],ny=ay+d[1];
-      if(nx>=0&&ny>=0&&nx<cols&&ny<rows) q.push(ny*cols+nx);
-    });
-  }
-  for(i=0;i<mask.length;i++) if(!mask[i]&&!outside[i]) mask[i]=1;
-  // final light closing to smooth, then intersect back near candidate support
-  mask=dilate(mask,1);
+  var outside=new Uint8Array(n),q=[];
+  for(x=0;x<cols;x++){q.push(x);q.push((rows-1)*cols+x);}
+  for(y=0;y<rows;y++){q.push(y*cols);q.push(y*cols+cols-1);}
+  while(q.length){j=q.pop();if(outside[j]||mask[j])continue;outside[j]=1;
+    var ax=j%cols,ay=Math.floor(j/cols);
+    [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d){var nx=ax+d[0],ny=ay+d[1];
+      if(nx>=0&&ny>=0&&nx<cols&&ny<rows)q.push(ny*cols+nx);});}
+  for(i=0;i<n;i++)if(!mask[i]&&!outside[i])mask[i]=1;
+  // feather: grow one cell only where colour is closer to fg model than bg
+  var fgC2=clusters(1,5),bgC2=clusters(0,4),grown=dilate(mask,1);
+  for(i=0;i<n;i++) if(grown[i]&&!mask[i]&&nearest(cells[i],fgC2)<nearest(cells[i],bgC2)+18) mask[i]=1;
   return mask;
 }
+function approxPersonMask(cells, cols, rows, p){ return grabCutMask(cells, cols, rows, p); }
 
 /* ---------- main render ---------- */
 var ASCII_RAMP = " .:-=+*#%@";
@@ -870,13 +865,13 @@ function drawPreview(){
     }
   }
   var pct = res.total ? Math.round(res.filled/res.total*100) : 0;
-  $("stats").textContent = view.width+"×"+view.height+" · 覆盖 "+pct+"% · 单帧 "+ms+" ms";
+  $("stats").textContent = view.width+"×"+view.height+" · 覆盖 "+pct+"% · 单帧 "+ms+" ms · "+(currentMask()?"WebGPU 抠图":"算法抠图");
 }
 function setStatus(msg, err){
   var s = $("status"); s.textContent = msg || ""; s.className = "status" + (err?" err":"");
 }
 function refreshChrome(){
-  $("badge").textContent = state.rendered ? ((state.invert?"已反选 · ":"")+"人物 · "+STYLE_NAMES[state.personStyle]+" / 背景 · "+STYLE_NAMES[state.bgStyle]) : "未渲染";
+  $("badge").textContent = state.rendered ? ((state.invert?"已反选 · ":"")+"人物 · "+STYLE_NAMES[state.personStyle]+" / 背景 · "+STYLE_NAMES[state.bgStyle]+" · "+(currentMask()?"WebGPU 抠图":"算法抠图")) : "未渲染";
   $("exportBtn").disabled = !state.rendered || state.exporting;
   $("stageTitle").textContent = "五、预览导出 · " + state.name;
   $("transport").className = "transport" + (state.kind==="video" ? " on" : "");
@@ -1189,8 +1184,8 @@ function setCutStatus(msg, err){
 }
 function clearMask(silent){
   state.maskCanvas = null; state.videoMasks = [];
-  if (!silent) setCutStatus("抠图已清除。默认只渲染人，先按主体近似。");
-  else setCutStatus("还没抠图。默认只渲染人，先按主体近似。");
+  if (!silent) setCutStatus("抠图已清除。渲染时自动用算法抠图认人。");
+  else setCutStatus("还没用 WebGPU 抠图。渲染时自动用算法抠图认人。");
 }
 var segmenterPromise = null, segmenterDevice = "";
 function loadSegmenter(){
@@ -1295,7 +1290,7 @@ async function runCutout(){
     if ($("fillMode").value !== "person") $("fillMode").value = "person";
     markDirty("抠图完成。点预览区的「渲染」看效果。");
   } catch(e){
-    setCutStatus("抠图没成功：" + (e && e.message ? e.message : e) + "。先按主体近似渲染，换 Chrome 或 Edge 再试。", true);
+    setCutStatus("抠图没成功：" + (e && e.message ? e.message : e) + "。先用算法抠图渲染，换 Chrome 或 Edge 再试。", true);
   } finally {
     state.cutting = false;
     $("cutBtn").disabled = false;
