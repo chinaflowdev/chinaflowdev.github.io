@@ -710,6 +710,25 @@ function render(ctx, W, H, style, p, source, sw, sh, pattern, bgStyle, bgPattern
   function renderRegion(st, pat, rmask){
     if(!st || ["none","orig","paper"].indexOf(st)>=0) return;
     var x,y,idx;
+    // Textured regions are opaque: lay a solid, style-tinted base over the
+    // whole mask first, so gaps between flowers/leaves/glyphs show the base
+    // colour, never the original photo underneath. Only a region explicitly
+    // set to 原图背景 / 不渲染 keeps the original pixels.
+    var basePalettes = {
+      real:  [232,236,214],   // pale sage-ivory under real sprites
+      sakura:[246,219,227],   // pale sakura pink
+      ascii: [247,241,227],   // warm paper
+      emoji: [250,242,226]    // warm cream
+    };
+    var bp = basePalettes[st] || [250,246,239];
+    for(y=0;y<rows;y++)for(x=0;x<cols;x++){ idx=y*cols+x; if(!rmask[idx])continue;
+      // Keep a hint of the original light/shade (not its colours) so the
+      // silhouette still has volume under the pattern.
+      var shade = 0.82 + cells[idx].lum * 0.30;
+      ctx.fillStyle = rgb(Math.min(255,bp[0]*shade), Math.min(255,bp[1]*shade), Math.min(255,bp[2]*shade));
+      // Slight overlap so no hairline of the original shows between cells.
+      ctx.fillRect(x*cw-0.6, y*ch-0.6, cw+1.2, ch+1.2);
+    }
     if (st === "ascii"){
       var ramp = ASCII_SETS[pat] || ASCII_RAMP;
       ctx.textAlign="center"; ctx.textBaseline="middle";
