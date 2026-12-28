@@ -335,7 +335,7 @@ a{color:var(--pink)}
           <input type="range" id="feather" min="0" max="8" step="1" value="0">
         </div>
         <div class="ctl">
-          <label for="editApplyRange">应用范围（视频）</label>
+          <label for="editApplyRange">应用范围（视频，可选）</label>
           <select id="editApplyRange">
             <option value="0" selected>只当前帧（默认）</option>
             <option value="1">前后各 1 帧</option>
@@ -344,15 +344,15 @@ a{color:var(--pink)}
             <option value="15">前后各 15 帧（约 0.5 秒）</option>
             <option value="30">前后各 30 帧（约 1 秒）</option>
           </select>
-          <p class="note">默认只改当前帧。选了相邻帧，才把这次调整套到当前帧前后那几帧，其他帧不动。</p>
+          <p class="note">可选步骤。默认只改当前帧；选了相邻帧再点按钮，才把这次调整套到前后那几帧。不点按钮不应用，其他帧不动。</p>
         </div>
         <div class="row">
           <button class="btn" id="editApplyRangeBtn" type="button">应用到所选范围</button>
           <button class="btn ghost" id="editResetBtn" type="button">清除调整</button>
         </div>
         <div class="ctl">
-          <label>自动识别抠图（视频）</label>
-          <p class="note" style="margin:0 0 10px">先在一帧把人物抠好，再点它：从这一帧出发向前、向后逐帧跟踪抠出人物。WebGPU 可用时用模型逐帧识别，没有就用算法跟踪（颜色模型加上一帧位置）。你手动改过的帧不会被覆盖，还会当锚点校正跟踪。</p>
+          <label>自动识别抠图（视频，可选）</label>
+          <p class="note" style="margin:0 0 10px">可选步骤，不点按钮不会跑，也不会自动应用到其他帧。先在一帧把人物抠好，再点它：从这一帧出发向前、向后逐帧跟踪抠出人物。WebGPU 可用时用模型逐帧识别，没有就用算法跟踪（颜色模型加上一帧位置）。你手动改过的帧不会被覆盖，还会当锚点校正跟踪。</p>
           <div class="row">
             <button class="btn pink" id="autoTrackBtn" type="button">自动识别抠图</button>
             <button class="btn ghost" id="autoTrackStopBtn" type="button" disabled>停止</button>
@@ -360,7 +360,7 @@ a{color:var(--pink)}
           <div class="progress" id="trackProgress"><i id="trackProgressBar"></i></div>
         </div>
         <div class="ctl">
-          <label>逐帧检查找瑕疵（自动识别后）</label>
+          <label>逐帧检查找瑕疵（可选，自动识别后）</label>
           <ol class="review-steps">
             <li>点「开始检查」，播放看粉色掩码贴不贴人物。</li>
             <li>哪帧抠错了，暂停点「标记问题帧」。面积或位置跳变的帧会先自动标成疑似。</li>
@@ -389,7 +389,7 @@ a{color:var(--pink)}
             <button class="btn pink" id="reviewRetrackBtn" type="button">重新跟踪该段</button>
             <button class="btn ghost" id="reviewClearMarksBtn" type="button">清空标记</button>
           </div>
-          <p class="cut-status" id="reviewStatus" aria-live="polite">自动识别完成后会自动进入检查。也可以随时点「开始检查」。</p>
+          <p class="cut-status" id="reviewStatus" aria-live="polite">可选步骤。点「开始检查」才进入检查，不点不跑。</p>
         </div>
         <p class="cut-status" id="editStatus" aria-live="polite">还没调整。点「载入当前帧」或直接在图上涂抹。</p>
       </section>
@@ -2780,7 +2780,7 @@ async function runAutoTrack(opts){
     setEditStatus(autoTrack.cancel
       ? "已停止。抠好的 " + tracked.length + " 帧保留，手动改过的帧没动。点「渲染」看效果。"
       : "自动识别完成：" + tracked.length + " 帧" + (useModel ? "（WebGPU 模型" + (corrected ? "，算法修正 " + corrected + " 帧" : "") + "）" : "（算法跟踪）") +
-        "。下一步逐帧检查找瑕疵，检查区在下面。");
+        "。想检查就点下面「开始检查」（可选），不检查直接去渲染。");
     if (!autoTrack.cancel && tracked.length){
       if (isSegment){
         Object.keys(review.marks).forEach(function(k){
@@ -2792,9 +2792,12 @@ async function runAutoTrack(opts){
       } else {
         detectSuspectFrames();
       }
-      enterReview();
-      var rb = $("reviewBox");
-      if (rb) rb.scrollIntoView({ behavior:"smooth", block:"center" });
+      // never auto-enter review: checking is an optional step the
+      // user starts by pressing the button
+      if (review.on) drawReviewFrame();
+      else setReviewStatus(isSegment
+        ? "这一段已重新跟踪。想继续检查，点「开始检查」；没问题去页面最后渲染导出。"
+        : "自动识别完成，疑似问题帧已标好。想逐帧检查，点「开始检查」（可选）；不检查直接去渲染。");
     }
   }
 }
