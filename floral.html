@@ -575,6 +575,7 @@ a{color:var(--pink)}
     <p class="cut-status" id="problemFixStatus" aria-live="polite"></p>
     <div class="frame-pick-actions">
       <button class="btn" id="problemFixUndo" type="button">撤回上一步</button>
+      <button class="btn" id="problemFixRecut" type="button">取消选区重新识别</button>
       <button class="btn" id="problemFixNext" type="button">保存并修下一问题帧</button>
     </div>
     <div class="frame-pick-actions">
@@ -3513,6 +3514,50 @@ function bindProblemFix(){
   });
   $("problemFixUndo").addEventListener("click", function(){
     undoEdit(); syncFixSliders(); drawFixCanvas();
+  });
+  $("problemFixRecut").addEventListener("click", async function(){
+    if (!state.editBase && !ensureEdit()) return;
+    var btn = $("problemFixRecut");
+    btn.disabled = true;
+    pushUndo();
+    // clear current selection first so the old mask cannot leak back in
+    var w = state.editBase.width, h = state.editBase.height;
+    state.editBase = blankLike(state.editBase);
+    state.editAdd = blankLike(state.editBase);
+    state.editErase = blankLike(state.editBase);
+    state.magicSeed = null;
+    drawFixCanvas();
+    setFixStatus("选区已取消，正在重新识别这一帧…");
+    var mask = null, label = "";
+    try {
+      var hasGPU = false;
+      try { hasGPU = !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch(e){}
+      if (hasGPU){
+        setFixStatus("选区已取消，WebGPU 重新识别这一帧…");
+        mask = await segmentCanvas(frameCanvas(state.sw, state.sh));
+        if (mask) label = segmenterDevice + " 抠图";
+      }
+    } catch(e){ mask = null; }
+    if (!mask){
+      setFixStatus("选区已取消，算法重新识别这一帧…");
+      mask = algoMaskCanvas(560, (+$("tolerance").value - 50) * 0.6);
+      label = "算法抠图";
+    }
+    btn.disabled = false;
+    if (!mask){
+      undoEdit(); syncFixSliders(); drawFixCanvas();
+      setFixStatus("重新识别没成功，已恢复原选区。", true);
+      return;
+    }
+    state.editBase = normalizeMask(mask, w, h);
+    state.editOrig = cloneCanvas(state.editBase);
+    state.editAdd = blankLike(state.editBase);
+    state.editErase = blankLike(state.editBase);
+    state.editSourceLabel = label;
+    $("expand").value = 0; $("expandOut").textContent = "0";
+    $("feather").value = 0; $("featherOut").textContent = "0 px";
+    commitEdit(); saveEditSession(); syncFixSliders(); drawFixCanvas();
+    setFixStatus("已取消旧选区，用" + label + "重新识别。继续用画笔、魔法选区修，修好保存回掩码。");
   });
   $("problemFixCancel").addEventListener("click", closeProblemFix);
   $("problemFixClose").addEventListener("click", closeProblemFix);
