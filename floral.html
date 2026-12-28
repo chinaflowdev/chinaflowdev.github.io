@@ -239,7 +239,7 @@ a{color:var(--pink)}
 
       <section class="panel">
         <h2>三、抠图（可选）</h2>
-        <p class="hint">用 WebGPU 在浏览器本地识别人物，含衣服、头发、四肢。第一次要下载模型，约 110 MB，之后浏览器会缓存。没抠图时按主体近似，背景可能带上一点。</p>
+        <p class="hint">用 WebGPU 在浏览器本地识别人物，含衣服、头发、四肢。第一次要下载模型，约 110 MB，之后浏览器会缓存。没选 WebGPU 抠图时，图片和视频都自动用算法抠图：视频抽帧算人物掩码，帧间套用，预览和导出都一样。</p>
         <div class="row">
           <button class="btn primary" id="cutBtn" type="button">开始抠图</button>
           <button class="btn ghost" id="cutClearBtn" type="button">清除抠图</button>
@@ -247,7 +247,7 @@ a{color:var(--pink)}
         <div class="checks">
           <label class="check"><input type="checkbox" id="showMask"> 显示抠图范围</label>
         </div>
-        <p class="cut-status" id="cutStatus" aria-live="polite">还没用 WebGPU 抠图。渲染时自动用算法抠图认人。</p>
+        <p class="cut-status" id="cutStatus" aria-live="polite">还没用 WebGPU 抠图。渲染时自动用算法抠图认人，视频抽帧算掩码套用。</p>
       </section>
 
       <section class="panel">
@@ -357,7 +357,9 @@ var state = {
   exporting: false,
   compare: false,
   maskCanvas: null,      // image/demo person mask
-  videoMasks: [],        // [{t, canvas}] for video
+  videoMasks: [],        // [{t, canvas}] WebGPU masks for video
+  algoMaskCanvas: null,  // cached algorithm mask for current video frame
+  algoMaskTime: -1e9,    // video time the cached algorithm mask was cut at
   cutting: false,
   invert: false,
   rendered: false,
@@ -373,14 +375,14 @@ var PATTERNS = {
 };
 var ASCII_SETS = { all:" .:-=+*#%@", letters:" .:-=+oOQ#@", stars:" .·+xX*", dots:" .·•●", hash:" .:#" };
 
-function params(){
+function params(skipAlgo){
   return {
     cell: +$("cell").value,
     thresh: +$("thresh").value / 100,
     flower: +$("flower").value / 100,
     fillMode: $("fillMode").value,
     bgMode: state.bgStyle==="orig"?"orig":(state.bgStyle==="paper"?"paper":"fade"),
-    personMask: currentMask(),
+    personMask: currentMask() || (skipAlgo ? null : algoVideoMask()),
     invert: state.invert,
     vine: $("vine").checked,
     leaf: $("leaf").checked,
@@ -598,7 +600,8 @@ function grabCutMask(cells, cols, rows, p){
     var pts=[];
     for(i=0;i<n;i++) if(label[i]===want) pts.push(cells[i]);
     if(!pts.length) return [[br,bgc,bb]];
-    if(pts.length>6000){var sampled=[],step=pts.length/6000;
+    var cap=p.fast?2500:6000;
+    if(pts.length>cap){var sampled=[],step=pts.length/cap;
       for(var si=0;si<pts.length;si+=step) sampled.push(pts[Math.floor(si)]); pts=sampled;}
     var cents=[];
     for(var k=0;k<K;k++){var q=pts[Math.floor((k+0.5)*pts.length/K)];cents.push([q.r,q.g,q.b]);}
@@ -622,8 +625,8 @@ function grabCutMask(cells, cols, rows, p){
   }
   var sure=new Int8Array(n);
   for(i=0;i<n;i++) sure[i]=label[i];
-  for(var round=0;round<3;round++){
-    var fgC=clusters(1,5), bgC=clusters(0,4);
+  for(var round=0;round<(p.fast?2:3);round++){
+    var fgC=clusters(1,p.fast?3:5), bgC=clusters(0,p.fast?3:4);
     var next=new Int8Array(n);
     for(y=0;y<rows;y++)for(x=0;x<cols;x++){
       i=y*cols+x;
@@ -692,7 +695,7 @@ function grabCutMask(cells, cols, rows, p){
       if(nx>=0&&ny>=0&&nx<cols&&ny<rows)q.push(ny*cols+nx);});}
   for(i=0;i<n;i++)if(!mask[i]&&!outside[i])mask[i]=1;
   // feather: grow one cell only where colour is closer to fg model than bg
-  var fgC2=clusters(1,5),bgC2=clusters(0,4),grown=dilate(mask,1);
+  var fgC2=clusters(1,p.fast?3:5),bgC2=clusters(0,p.fast?3:4),grown=dilate(mask,1);
   for(i=0;i<n;i++) if(grown[i]&&!mask[i]&&nearest(cells[i],fgC2)<nearest(cells[i],bgC2)+18) mask[i]=1;
   return mask;
 }
@@ -965,7 +968,7 @@ function drawPreview(){
   var res = render(vctx, view.width, view.height, state.personStyle, params(), state.source, state.sw, state.sh, state.personPattern, state.bgStyle, state.bgPattern);
   var ms = Math.max(1, Math.round(performance.now()-t0));
   if ($("showMask").checked){
-    var m = currentMask();
+    var m = displayMask();
     if (m){
       var tint = document.createElement("canvas"); tint.width=view.width; tint.height=view.height;
       var tc = tint.getContext("2d");
@@ -976,7 +979,7 @@ function drawPreview(){
     }
   }
   var pct = res.total ? Math.round(res.filled/res.total*100) : 0;
-  $("stats").textContent = view.width+"×"+view.height+" · 覆盖 "+pct+"% · 单帧 "+ms+" ms · "+(currentMask()?"WebGPU 抠图":"算法抠图");
+  $("stats").textContent = view.width+"×"+view.height+" · 覆盖 "+pct+"% · 单帧 "+ms+" ms · "+maskModeLabel();
 }
 function setStatus(msg, err){
   var s = $("status"); s.textContent = msg || ""; s.className = "status" + (err?" err":"");
@@ -991,7 +994,7 @@ function updateExportBtn(kind){
   $("exportBtn").textContent = kind==="video" ? "导出视频 WebM" : "导出 PNG";
 }
 function refreshChrome(){
-  $("badge").textContent = state.rendered ? ((state.invert?"已反选 · ":"")+"人物 · "+STYLE_NAMES[state.personStyle]+" / 背景 · "+STYLE_NAMES[state.bgStyle]+" · "+(currentMask()?"WebGPU 抠图":"算法抠图")) : "未渲染";
+  $("badge").textContent = state.rendered ? ((state.invert?"已反选 · ":"")+"人物 · "+STYLE_NAMES[state.personStyle]+" / 背景 · "+STYLE_NAMES[state.bgStyle]+" · "+maskModeLabel()) : "未渲染";
   $("exportBtn").disabled = !state.rendered || state.exporting;
   $("stageTitle").textContent = "五、预览导出 · " + state.name;
   $("transport").className = "transport" + (state.kind==="video" ? " on" : "");
@@ -1011,7 +1014,7 @@ function loadDemo(){
 function drawThumbs(){ if(!document.querySelector(".style-card")) return;
   var cellByStyle = { real:26, sakura:26, ascii:30, emoji:46 };
   document.querySelectorAll(".style-card").forEach(function(card){
-    var p2=params(); p2.cell=cellByStyle[card.dataset.style]||26; p2.fillMode="subject"; p2.personMask=null; p2.bgMode="fade";
+    var p2=params(true); p2.cell=cellByStyle[card.dataset.style]||26; p2.fillMode="subject"; p2.personMask=null; p2.bgMode="fade";
     var c=card.querySelector("canvas");
     render(c.getContext("2d"),c.width,c.height,card.dataset.style,p2,demoCanvas,960,640,"all");
   });
@@ -1337,6 +1340,47 @@ window.addEventListener("pointerup", compareOff);
 compareBtn.addEventListener("pointerleave", compareOff);
 
 
+/* ---------- algorithm cutout for video (no WebGPU selected) ----------
+   GrabCut on every video frame at high resolution is slow and flickers.
+   Instead cut a mask on sampled frames (about every 0.2s of video time,
+   immediately after a seek) and reuse it for the frames in between.
+   Preview playback and WebM export both go through drawPreview/params,
+   so both get the same algorithm masks. */
+function algoVideoMask(){
+  if (state.kind !== "video" || !state.source) return null;
+  if ($("fillMode").value !== "person") return null;
+  if (currentMask()) return null; // WebGPU masks win when the user cut them
+  var t = video.currentTime || 0;
+  if (state.algoMaskCanvas && Math.abs(t - state.algoMaskTime) < 0.2)
+    return state.algoMaskCanvas;
+  var longSide = 320; // sampled-frame mask resolution: fast enough to recut live
+  var scale = Math.min(1, longSide / Math.max(state.sw, state.sh));
+  var cols = Math.max(8, Math.round(state.sw * scale));
+  var rows = Math.max(8, Math.round(state.sh * scale));
+  var cells = sample(state.source, state.sw, state.sh, cols, rows);
+  if (!cells) return state.algoMaskCanvas;
+  var mask = grabCutMask(cells, cols, rows,
+    { thresh: +$("thresh").value / 100, fillMode: "person", fast: true });
+  var c = document.createElement("canvas"); c.width = cols; c.height = rows;
+  var ctx = c.getContext("2d");
+  var img = ctx.createImageData(cols, rows);
+  for (var i = 0; i < cols * rows; i++){
+    if (mask[i]){ img.data[i*4]=255; img.data[i*4+1]=255; img.data[i*4+2]=255; img.data[i*4+3]=255; }
+  }
+  ctx.putImageData(img, 0, 0);
+  state.algoMaskCanvas = c;
+  state.algoMaskTime = t;
+  return c;
+}
+function maskModeLabel(){
+  if (currentMask()) return "WebGPU 抠图";
+  if ($("fillMode").value === "person") return "算法抠图";
+  return "主体近似";
+}
+function displayMask(){
+  return currentMask() || state.algoMaskCanvas;
+}
+
 /* ---------- cutout: person segmentation, WebGPU first ---------- */
 function currentMask(){
   if (state.kind === "video" && state.videoMasks.length){
@@ -1355,8 +1399,9 @@ function setCutStatus(msg, err){
 }
 function clearMask(silent){
   state.maskCanvas = null; state.videoMasks = [];
-  if (!silent) setCutStatus("抠图已清除。渲染时自动用算法抠图认人。");
-  else setCutStatus("还没用 WebGPU 抠图。渲染时自动用算法抠图认人。");
+  state.algoMaskCanvas = null; state.algoMaskTime = -1e9;
+  if (!silent) setCutStatus("抠图已清除。渲染时自动用算法抠图认人，视频抽帧算掩码套用。");
+  else setCutStatus("还没用 WebGPU 抠图。渲染时自动用算法抠图认人，视频抽帧算掩码套用。");
 }
 var segmenterPromise = null, segmenterDevice = "";
 function loadSegmenter(){
