@@ -66,6 +66,11 @@
   .ctl label output{color:var(--pink);font-variant-numeric:tabular-nums}
   .ctl .note{color:var(--muted);font-size:12px;margin:4px 0 0;line-height:1.5}
   input[type="range"]{width:100%;accent-color:var(--pink);min-height:32px;margin:0}
+  .cloud-panel{margin-top:12px}
+  .cloud-panel input[type="url"]{width:100%;box-sizing:border-box;min-height:40px;border:1px solid var(--line);border-radius:4px;background:#fffefa;padding:8px 10px;font:inherit;font-size:13px}
+  .cloud-panel textarea{width:100%;box-sizing:border-box;height:220px;border:1px solid var(--line);border-radius:4px;background:#fffefa;padding:10px;font-family:ui-monospace,Menlo,monospace;font-size:11.5px;line-height:1.5}
+  .cloud-panel ol{margin:8px 0;padding-left:20px}
+  .cloud-panel code{font-family:ui-monospace,Menlo,monospace;font-size:12.5px;background:#f3ecdd;padding:1px 5px;border-radius:3px}
   select{width:100%;min-height:40px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:0 10px}
   .checks{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
   .check{
@@ -283,13 +288,113 @@ a{color:var(--pink)}
 
       <section class="panel">
         <h2>三、抠图（可选）</h2>
-        <p class="hint">三选一，默认本地。WebGPU 在浏览器本地识别人物，含衣服、头发、四肢，第一次要下载模型约 110 MB，之后浏览器会缓存。算法也在本地，不下模型。第三方把图片或视频帧上传云端处理。</p>
+        <p class="hint">三选一，默认本地。WebGPU 在浏览器本地识别人物，含衣服、头发、四肢，第一次要下载模型约 110 MB，之后浏览器会缓存。算法也在本地，不下模型。第三方用你自己的 Modal 云端处理，要先部署，见下面。</p>
         <div class="checks" role="radiogroup" aria-label="抠图方式">
           <label class="check"><input type="radio" name="cutMethod" value="webgpu" checked> WebGPU 本地</label>
           <label class="check"><input type="radio" name="cutMethod" value="algo"> 算法本地</label>
-          <label class="check"><input type="radio" name="cutMethod" value="cloud"> 第三方云端</label>
+          <label class="check"><input type="radio" name="cutMethod" value="cloud"> 第三方云端（你自己的 Modal）</label>
         </div>
-        <p class="note" id="cloudWarn" hidden>选了第三方：点开始抠图后，图片或视频抽出的帧会上传到云端服务器处理，掩码传回浏览器。不选第三方，文件不上传。</p>
+        <div class="cloud-panel" id="cloudPanel" hidden>
+          <p class="note">第三方用你自己的 Modal 账号跑，费你自己的额度，图片或视频帧只上传到你自己的云端。没部署先按下面部署，部署完把接口地址填进来，地址只存你浏览器本地。</p>
+          <div class="ctl">
+            <label for="cloudUrl">你的 Modal 接口地址</label>
+            <input type="url" id="cloudUrl" placeholder="https://你的工作区--floral-seg-web-seg-web.modal.run/segment" autocomplete="off" spellcheck="false">
+            <p class="note" id="cloudUrlNote">还没填地址。先部署，再把地址填进来。</p>
+          </div>
+          <div class="row">
+            <button class="btn" id="cloudSaveBtn" type="button">保存地址</button>
+            <button class="btn ghost" id="cloudClearBtn" type="button">清除地址</button>
+            <button class="btn ghost" id="cloudCopyScriptBtn" type="button">复制部署脚本</button>
+            <button class="btn ghost" id="cloudDownloadScriptBtn" type="button">下载部署脚本</button>
+          </div>
+          <details>
+            <summary>部署说明（一次，约五分钟）</summary>
+            <ol>
+              <li>注册 <a href="https://modal.com" target="_blank" rel="noopener">modal.com</a>，绑卡开通 GPU。每月有免费额度，用多少扣多少，闲置自动缩容不计费。</li>
+              <li>本机装 Modal：<code>pip install modal</code>，再跑 <code>modal setup</code> 登录你自己的账号。</li>
+              <li>点上面「下载部署脚本」，或复制脚本存成 <code>modal_seg_web.py</code>。</li>
+              <li>部署：<code>modal deploy modal_seg_web.py</code>。第一次构建镜像要几分钟。</li>
+              <li>部署输出里有一行 web 地址，形如 <code>https://你的工作区--floral-seg-web-seg-web.modal.run</code>。在后面加 <code>/segment</code>，填到上面输入框，点保存。</li>
+              <li>回到这里选第三方，点开始抠图。第一次云端冷启动约一分钟，之后快。</li>
+            </ol>
+            <textarea id="cloudScript" readonly aria-label="Modal 部署脚本">import modal
+
+app = modal.App("floral-seg-web")
+img = (
+    modal.Image.debian_slim(python_version="3.11")
+    .pip_install("torch==2.6.0", "torchvision==0.21.0", index_url="https://download.pytorch.org/whl/cu124")
+    .pip_install("transformers", "pillow", "numpy", "fastapi[standard]")
+    .run_commands(
+        "python -c \"from transformers import SegformerImageProcessor, SegformerForSemanticSegmentation; "
+        "n='mattmdjaga/segformer_b2_clothes'; SegformerImageProcessor.from_pretrained(n); "
+        "SegformerForSemanticSegmentation.from_pretrained(n)\""
+    )
+)
+
+
+@app.cls(gpu="T4", image=img, timeout=300, scaledown_window=60, max_containers=1)
+class Seg:
+    @modal.enter()
+    def load(self):
+        import torch
+        from transformers import SegformerImageProcessor, SegformerForSemanticSegmentation
+
+        self.dev = "cuda" if torch.cuda.is_available() else "cpu"
+        name = "mattmdjaga/segformer_b2_clothes"
+        self.proc = SegformerImageProcessor.from_pretrained(name)
+        self.model = SegformerForSemanticSegmentation.from_pretrained(name).to(self.dev).eval()
+
+    @modal.asgi_app()
+    def web(self):
+        import base64
+        import io
+
+        import numpy as np
+        import torch
+        from fastapi import FastAPI, HTTPException
+        from fastapi.middleware.cors import CORSMiddleware
+        from PIL import Image
+
+        api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+        api.add_middleware(
+            CORSMiddleware,
+            allow_origins=["https://chinaflowdev.github.io", "http://localhost:8000", "http://127.0.0.1:8000"],
+            allow_methods=["POST"],
+            allow_headers=["content-type"],
+        )
+
+        @api.post("/segment")
+        def segment(payload: dict):
+            images = payload.get("images") or []
+            if not images or len(images) > 90:
+                raise HTTPException(400, "images 1..90")
+            masks = []
+            for b64 in images:
+                try:
+                    raw = base64.b64decode(b64, validate=True)
+                    if len(raw) > 4_000_000:
+                        raise ValueError("image too large")
+                    im = Image.open(io.BytesIO(raw)).convert("RGB")
+                except Exception:
+                    raise HTTPException(400, "bad image")
+                if max(im.size) > 1280:
+                    im.thumbnail((1280, 1280))
+                inp = self.proc(images=im, return_tensors="pt").to(self.dev)
+                with torch.no_grad():
+                    logits = self.model(**inp).logits
+                up = torch.nn.functional.interpolate(
+                    logits, size=im.size[::-1], mode="bilinear", align_corners=False
+                )
+                lab = up.argmax(1)[0].cpu().numpy()
+                mask = ((lab != 0) * 255).astype(np.uint8)
+                buf = io.BytesIO()
+                Image.fromarray(mask).save(buf, format="PNG")
+                masks.append(base64.b64encode(buf.getvalue()).decode())
+            return {"masks": masks, "device": self.dev}
+
+        return api</textarea>
+          </details>
+        </div>
         <div class="row">
           <button class="btn primary" id="cutBtn" type="button">开始抠图</button>
           <button class="btn ghost" id="cutClearBtn" type="button">清除抠图</button>
@@ -1813,7 +1918,29 @@ function cutMethod(){
   var r = document.querySelector('input[name="cutMethod"]:checked');
   return r ? r.value : "webgpu";
 }
-var CLOUD_SEG_URL = "https://your-workspace--floral-seg-web-seg-web.us-east.modal.run/segment";
+var CLOUD_URL_KEY = "floral-cloud-seg-url";
+function cloudSegUrl(){
+  var v = "";
+  try { v = (localStorage.getItem(CLOUD_URL_KEY) || "").trim(); } catch(e){}
+  return v;
+}
+function normalizeCloudUrl(v){
+  v = (v || "").trim();
+  if (!v) return "";
+  if (!/^https:\/\//i.test(v)) return "";
+  v = v.replace(/\/+$/, "");
+  if (!/\/segment$/.test(v)) v += "/segment";
+  return v;
+}
+function syncCloudPanel(){
+  var saved = cloudSegUrl();
+  var input = $("cloudUrl");
+  if (input && document.activeElement !== input) input.value = saved;
+  var note = $("cloudUrlNote");
+  if (note) note.textContent = saved
+    ? "已保存你的接口地址，只存浏览器本地。选第三方点开始抠图，帧上传到你自己的 Modal。"
+    : "还没填地址。先按下面部署，再把地址填进来保存。";
+}
 function canvasToB64(c){
   return new Promise(function(resolve){
     c.toBlob(function(b){
@@ -1848,7 +1975,9 @@ async function cloudSegment(canvases){
   var ctrl = new AbortController();
   var timer = setTimeout(function(){ ctrl.abort(); }, 240000);
   try {
-    var res = await fetch(CLOUD_SEG_URL, {
+    var url = cloudSegUrl();
+    if (!url) throw new Error("还没填你的 Modal 接口地址。先部署，再在第三方面板里填地址保存");
+    var res = await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ images: images }),
@@ -1906,15 +2035,20 @@ async function runAlgoCutout(){
   }, "算法抠图");
 }
 async function runCloudCutout(){
-  setCutStatus("上传云端抠图中，第一次云端启动慢，可能等一分钟…");
+  if (!cloudSegUrl()){
+    $("cloudPanel").hidden = false;
+    $("cloudUrl").focus();
+    throw new Error("还没填你的 Modal 接口地址。先按部署说明部署到你自己的 Modal，再填地址保存");
+  }
+  setCutStatus("上传到你自己的 Modal 抠图中，第一次冷启动慢，可能等一分钟…");
   await runCutoutFrames(async function(frames){
     var masks = [];
     for (var i = 0; i < frames.length; i += 15){
-      setCutStatus("云端抠图中 " + Math.min(i + 15, frames.length) + " / " + frames.length + " 帧…");
+      setCutStatus("你的 Modal 抠图中 " + Math.min(i + 15, frames.length) + " / " + frames.length + " 帧…");
       masks = masks.concat(await cloudSegment(frames.slice(i, i + 15)));
     }
     return masks;
-  }, "第三方云端抠图");
+  }, "第三方云端抠图（你的 Modal）");
 }
 async function runCutout(){
   if (state.cutting || autoTrack.running || state.exporting || !state.source) return;
@@ -1928,8 +2062,9 @@ async function runCutout(){
       if ($("fillMode").value !== "person") $("fillMode").value = "person";
       markDirty("抠图完成。点预览区的「渲染」看效果。");
     } catch(e){
-      setCutStatus((method === "cloud" ? "第三方云端抠图没成功：" : "算法抠图没成功：") +
-        (e && e.message ? e.message : e) + "。回本地：选 WebGPU 本地或算法本地再点开始抠图。", true);
+      var msg = (e && e.message ? e.message : e);
+      setCutStatus((method === "cloud" ? "第三方云端抠图没成功：" : "算法抠图没成功：") + msg +
+        (method === "cloud" && !cloudSegUrl() ? "。" : "。回本地：选 WebGPU 本地或算法本地再点开始抠图。"), true);
     } finally {
       state.cutting = false;
       $("cutBtn").disabled = false;
@@ -3846,8 +3981,38 @@ $("invertBtn").addEventListener("click", function(){
 });
 $("cutBtn").addEventListener("click", runCutout);
 document.querySelectorAll('input[name="cutMethod"]').forEach(function(r){
-  r.addEventListener("change", function(){ $("cloudWarn").hidden = cutMethod() !== "cloud"; });
+  r.addEventListener("change", function(){
+    $("cloudPanel").hidden = cutMethod() !== "cloud";
+    if (cutMethod() === "cloud") syncCloudPanel();
+  });
 });
+$("cloudSaveBtn").addEventListener("click", function(){
+  var v = normalizeCloudUrl($("cloudUrl").value);
+  if (!v){ $("cloudUrlNote").textContent = "地址不对。要 https 开头，形如 https://你的工作区--floral-seg-web-seg-web.modal.run/segment"; return; }
+  try { localStorage.setItem(CLOUD_URL_KEY, v); } catch(e){}
+  $("cloudUrl").value = v;
+  syncCloudPanel();
+  setCutStatus("已保存你的 Modal 接口地址。点开始抠图，帧上传到你自己的云端。");
+});
+$("cloudClearBtn").addEventListener("click", function(){
+  try { localStorage.removeItem(CLOUD_URL_KEY); } catch(e){}
+  $("cloudUrl").value = "";
+  syncCloudPanel();
+});
+$("cloudCopyScriptBtn").addEventListener("click", async function(){
+  var t = $("cloudScript").value;
+  try { await navigator.clipboard.writeText(t); setCutStatus("部署脚本已复制。存成 modal_seg_web.py，再跑 modal deploy modal_seg_web.py。"); }
+  catch(e){ $("cloudScript").select(); document.execCommand("copy"); setCutStatus("部署脚本已复制。"); }
+});
+$("cloudDownloadScriptBtn").addEventListener("click", function(){
+  var blob = new Blob([$("cloudScript").value], { type: "text/x-python" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "modal_seg_web.py";
+  a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 1000);
+});
+syncCloudPanel();
 $("cutClearBtn").addEventListener("click", function(){ clearMask(false); markDirty("抠图已清除。点「渲染」看效果。"); });
 $("showMask").addEventListener("change", function(){ markDirty("点「渲染」看效果。"); });
 bindEdit();
