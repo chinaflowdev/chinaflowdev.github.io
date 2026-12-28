@@ -181,7 +181,7 @@ a{color:var(--pink)}
 <div class="wrap">
   <header>
     <h1>风格转换器<span class="dot">。</span></h1>
-    <p class="sub">放入图片或视频，人物和背景分开选纹理。默认只渲染人，背景留白。转换在浏览器里完成，文件不上传。</p>
+    <p class="sub">放入图片或视频，人物和背景分开选纹理。默认人物真实版，背景纯色底。转换在浏览器里完成，文件不上传。</p>
   </header>
 
   <div class="layout">
@@ -204,7 +204,7 @@ a{color:var(--pink)}
         <h2>二、选纹理</h2>
         <p class="hint">人物和背景分开选。选了风格，还能只用其中一个图案。</p>
         <div class="region"><h3>人物</h3><p class="hint">默认真实版，全部图案混排。</p><div class="chips"><button class="chip" type="button" data-region="person" data-style="none" aria-pressed="false">不渲染</button><button class="chip" type="button" data-region="person" data-style="real" aria-pressed="true">真实版</button><button class="chip" type="button" data-region="person" data-style="sakura" aria-pressed="false">樱花版</button><button class="chip" type="button" data-region="person" data-style="ascii" aria-pressed="false">ASCII版</button><button class="chip" type="button" data-region="person" data-style="emoji" aria-pressed="false">Emoji版</button></div><label for="personPattern">图案</label><select id="personPattern"></select></div>
-        <div class="region"><h3>背景</h3><p class="hint">默认不渲染，背景留白。</p><div class="chips"><button class="chip" type="button" data-region="bg" data-style="none" aria-pressed="true">不渲染</button><button class="chip" type="button" data-region="bg" data-style="real" aria-pressed="false">真实版</button><button class="chip" type="button" data-region="bg" data-style="sakura" aria-pressed="false">樱花版</button><button class="chip" type="button" data-region="bg" data-style="ascii" aria-pressed="false">ASCII版</button><button class="chip" type="button" data-region="bg" data-style="emoji" aria-pressed="false">Emoji版</button></div><label for="bgPattern">图案</label><select id="bgPattern"></select></div>
+        <div class="region"><h3>背景</h3><p class="hint">默认纯色底。选原图背景就保留原图，选风格就把背景也铺上纹理。</p><div class="chips"><button class="chip" type="button" data-region="bg" data-style="orig" aria-pressed="false">原图背景</button><button class="chip" type="button" data-region="bg" data-style="paper" aria-pressed="true">纯色底</button><button class="chip" type="button" data-region="bg" data-style="real" aria-pressed="false">真实版</button><button class="chip" type="button" data-region="bg" data-style="sakura" aria-pressed="false">樱花版</button><button class="chip" type="button" data-region="bg" data-style="ascii" aria-pressed="false">ASCII版</button><button class="chip" type="button" data-region="bg" data-style="emoji" aria-pressed="false">Emoji版</button></div><label for="bgPattern">图案</label><select id="bgPattern"></select></div>
       </section>
 
       <section class="panel">
@@ -239,20 +239,13 @@ a{color:var(--pink)}
         <div class="ctl">
           <label for="fillMode">填哪里</label>
           <select id="fillMode">
-            <option value="person" selected>只渲染人（背景不渲染）</option>
+            <option value="person" selected>人物范围</option>
             <option value="subject">主体（暗处和彩色处）</option>
             <option value="dark">只填暗处</option>
             <option value="all">全图</option>
           </select>
         </div>
-        <div class="ctl">
-          <label for="bgMode">底图</label>
-          <select id="bgMode">
-            <option value="paper" selected>米白纯底（背景不渲染）</option>
-            <option value="fade">原图淡底</option>
-            <option value="orig">原图全底</option>
-          </select>
-        </div>
+        <div class="ctl"><label>底图</label><p class="note">底图就是背景那一层，在上面背景栏选：原图背景保留原图，纯色底是米白底，选风格则背景铺纹理。</p></div>
         <div class="checks">
           <label class="check"><input type="checkbox" id="vine" checked> 藤蔓</label>
           <label class="check"><input type="checkbox" id="leaf" checked> 叶子</label>
@@ -310,7 +303,7 @@ var view = $("view"), vctx = view.getContext("2d");
 var video = $("srcVideo");
 
 var state = {
-  personStyle:"real", personPattern:"all", bgStyle:"none", bgPattern:"all",
+  personStyle:"real", personPattern:"all", bgStyle:"paper", bgPattern:"all",
   kind: "demo",            // demo | image | video
   source: null,            // drawable
   sw: 960, sh: 640,
@@ -322,9 +315,9 @@ var state = {
   cutting: false,
   raf: 0
 };
-var STYLE_NAMES = { none:"不渲染", real:"真实版", sakura:"樱花版", ascii:"ASCII 版", emoji:"Emoji 版" };
+var STYLE_NAMES = { none:"不渲染", orig:"原图背景", paper:"纯色底", real:"真实版", sakura:"樱花版", ascii:"ASCII 版", emoji:"Emoji 版" };
 var PATTERNS = {
-  none:[["all","—"]],
+  none:[["all","—"]], orig:[["all","—"]], paper:[["all","—"]],
   real:[["all","全部混排"],["sakura","只用樱花"],["peony","只用牡丹"],["wisteria","只用紫藤"],["bud","只用花苞"],["leaf","只用叶子"],["vine","只用藤蔓"]],
   sakura:[["all","全部混排"],["flower","只用樱花"],["leaf","只用叶子"],["vine","只用藤蔓"]],
   ascii:[["all","标准字符 .:-=+*#%@"],["letters","字母"],["stars","星号 *+x"],["dots","圆点"],["hash","井号 #"]],
@@ -338,7 +331,7 @@ function params(){
     thresh: +$("thresh").value / 100,
     flower: +$("flower").value / 100,
     fillMode: $("fillMode").value,
-    bgMode: $("bgMode").value,
+    bgMode: state.bgStyle==="orig"?"orig":(state.bgStyle==="paper"?"paper":"fade"),
     personMask: currentMask(),
     vine: $("vine").checked,
     leaf: $("leaf").checked,
@@ -581,7 +574,7 @@ function render(ctx, W, H, style, p, source, sw, sh, pattern, bgStyle, bgPattern
     return m;
   }
   function renderRegion(st, pat, rmask){
-    if(!st || st==="none") return;
+    if(!st || ["none","orig","paper"].indexOf(st)>=0) return;
     var x,y,idx;
     if (st === "ascii"){
       var ramp = ASCII_SETS[pat] || ASCII_RAMP;
@@ -1116,12 +1109,12 @@ async function runCutout(){
       }
       await seekTo(backTo);
       if (!state.videoMasks.length) throw new Error("没识别到人");
-      setCutStatus("抠图完成（" + segmenterDevice + "），共 " + state.videoMasks.length + " 帧掩码。只渲染人，背景留白。");
+      setCutStatus("抠图完成（" + segmenterDevice + "），共 " + state.videoMasks.length + " 帧掩码。");
     } else {
       var m = await segmentCanvas(frameCanvas(state.sw, state.sh));
       if (!m) throw new Error("没识别到人");
       state.maskCanvas = m;
-      setCutStatus("抠图完成（" + segmenterDevice + "）。只渲染人，背景留白。勾上「显示抠图范围」能看粉色覆盖。");
+      setCutStatus("抠图完成（" + segmenterDevice + "）。勾上「显示抠图范围」能看粉色覆盖。");
     }
     if ($("fillMode").value !== "person") $("fillMode").value = "person";
     drawPreview();
@@ -1161,7 +1154,7 @@ function fillPatterns(key){
   PATTERNS[st].forEach(function(o){ var op=document.createElement("option"); op.value=o[0]; op.textContent=o[1]; sel.appendChild(op); });
   sel.value = key==="person"?state.personPattern:state.bgPattern;
   if(sel.selectedIndex<0){ sel.value="all"; if(key==="person")state.personPattern="all"; else state.bgPattern="all"; }
-  sel.disabled = st==="none";
+  sel.disabled = ["none","orig","paper"].indexOf(st)>=0;
 }
 fillPatterns("person"); fillPatterns("bg");
 document.querySelectorAll(".chip").forEach(function(ch){
@@ -1183,7 +1176,7 @@ function syncOutputs(){
   $("threshOut").textContent = $("thresh").value + "%";
   $("flowerOut").textContent = $("flower").value + "%";
 }
-["cell","thresh","flower","fillMode","bgMode","vine","leaf","bloom"].forEach(function(id){
+["cell","thresh","flower","fillMode","vine","leaf","bloom"].forEach(function(id){
   $(id).addEventListener("input", function(){
     syncOutputs();
     if (state.kind !== "video" || video.paused) drawPreview();
