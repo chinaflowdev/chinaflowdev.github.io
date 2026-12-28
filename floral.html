@@ -189,6 +189,20 @@ a{color:var(--pink)}
   .badge{font-size:11px;letter-spacing:.04em;max-width:92%}
 }
 .top{display:flex;justify-content:flex-end;gap:8px;margin-bottom:18px}.pill{display:inline-flex;align-items:center;height:36px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);text-decoration:none;font-weight:600;font-size:14px;cursor:pointer;white-space:nowrap}
+/* 导出验证 */
+.verify-backdrop{position:fixed;inset:0;z-index:1000;display:none;align-items:center;justify-content:center;padding:20px;background:rgba(43,38,32,.42);backdrop-filter:blur(3px)}
+.verify-backdrop.on{display:flex}
+.verify-dialog{width:min(440px,100%);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:28px;box-shadow:0 24px 70px rgba(43,38,32,.22)}
+.verify-dialog h2{font-family:"Songti SC","Noto Serif SC",serif;font-size:20px;font-weight:600;letter-spacing:.08em;margin:0 0 10px}
+.verify-dialog p{color:var(--muted);font-size:14px;line-height:1.85;margin:0 0 16px}
+.verify-dialog label{display:block;font-size:13px;font-weight:600;letter-spacing:.04em;margin-bottom:7px}
+.verify-dialog input{width:100%;min-height:44px;border:1px solid var(--line);border-radius:6px;background:#fffefa;color:var(--ink);padding:10px 12px;outline:none}
+.verify-dialog input:focus{border-color:var(--pink);box-shadow:0 0 0 3px var(--pink-soft)}
+.verify-error{display:none;color:#b03a3a!important;margin:12px 0 0!important}
+.verify-error.on{display:block}
+.verify-actions{display:flex;gap:10px;margin-top:20px}
+.verify-actions .btn{flex:1}
+@media (max-width:520px){.verify-dialog{padding:22px}.verify-actions{flex-direction:column-reverse}}
 </style>
 </head>
 <body>
@@ -309,6 +323,20 @@ a{color:var(--pink)}
   </div>
 
   <footer>图片导出 PNG。视频导出 WebM，带原声（浏览器支持时）。导出视频要从头播一遍，用的时间跟原视频差不多。</footer>
+</div>
+
+<div class="verify-backdrop" id="verifyBackdrop" hidden>
+  <form class="verify-dialog" id="verifyForm" role="dialog" aria-modal="true" aria-labelledby="verifyTitle">
+    <h2 id="verifyTitle">导出前验证</h2>
+    <p>请复制原贴地址，粘贴到下面。验证通过后，6 小时内导出不用再粘贴。</p>
+    <label for="verifyInput">原贴地址</label>
+    <input id="verifyInput" type="url" inputmode="url" autocomplete="off" placeholder="粘贴原贴链接">
+    <p class="verify-error" id="verifyError" role="alert">链接不对。请重新复制原贴链接，或<a href="https://x.com/_chinaflow" target="_blank" rel="noopener">联系作者</a>。</p>
+    <div class="verify-actions">
+      <button class="btn" id="verifyCancel" type="button">取消</button>
+      <button class="btn pink" type="submit">验证并导出</button>
+    </div>
+  </form>
 </div>
 
 <video id="srcVideo" playsinline muted loop style="display:none"></video>
@@ -1178,9 +1206,58 @@ function exportVideo(){
     video.currentTime = 0;
   } else begin();
 }
+var EXPORT_VERIFY_KEY = "floral-export-verified-at";
+var EXPORT_VERIFY_MS = 6 * 60 * 60 * 1000;
+function exportVerified(){
+  try {
+    var verifiedAt = Number(localStorage.getItem(EXPORT_VERIFY_KEY));
+    return verifiedAt > 0 && Date.now() - verifiedAt < EXPORT_VERIFY_MS;
+  } catch(e){ return false; }
+}
+function rememberExportVerified(){
+  try { localStorage.setItem(EXPORT_VERIFY_KEY, String(Date.now())); } catch(e){}
+}
+function runExport(){
+  if (state.kind === "video") exportVideo(); else exportPNG();
+}
+function openExportVerify(){
+  var backdrop = $("verifyBackdrop");
+  $("verifyError").className = "verify-error";
+  $("verifyInput").value = "";
+  backdrop.hidden = false;
+  backdrop.className = "verify-backdrop on";
+  setTimeout(function(){ $("verifyInput").focus(); }, 0);
+}
+function closeExportVerify(){
+  var backdrop = $("verifyBackdrop");
+  backdrop.className = "verify-backdrop";
+  backdrop.hidden = true;
+  $("exportBtn").focus();
+}
+$("verifyCancel").addEventListener("click", closeExportVerify);
+$("verifyBackdrop").addEventListener("click", function(e){
+  if (e.target === this) closeExportVerify();
+});
+document.addEventListener("keydown", function(e){
+  if (e.key === "Escape" && !$("verifyBackdrop").hidden) closeExportVerify();
+});
+$("verifyForm").addEventListener("submit", function(e){
+  e.preventDefault();
+  var link = $("verifyInput").value.trim();
+  if (link.toLowerCase().indexOf("chinaflow") === -1){
+    $("verifyError").className = "verify-error on";
+    $("verifyInput").focus();
+    $("verifyInput").select();
+    return;
+  }
+  rememberExportVerified();
+  closeExportVerify();
+  setStatus("验证通过，6 小时内导出不用再粘贴。");
+  runExport();
+});
 $("exportBtn").addEventListener("click", function(){
   if (!state.rendered){ setStatus("先点「渲染」，再导出。"); return; }
-  if (state.kind === "video") exportVideo(); else exportPNG();
+  if (exportVerified()) runExport(); else openExportVerify();
 });
 $("renderBtn").addEventListener("click", function(){
   if (!state.source){ setStatus("先放入图片或视频。", true); return; }
