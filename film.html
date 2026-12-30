@@ -144,11 +144,11 @@ canvas.addEventListener('click',e=>{
   draw();
 });
 document.getElementById('depthBtn').onclick=async()=>{
-  const msg=document.getElementById('depthMsg');msg.textContent='加载模型…';
+  const msg=document.getElementById('depthMsg');msg.textContent=window._depthEst?'估深度中…':'首次加载模型，之后走缓存…';
   try{
     const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.3.3');
     env.allowLocalModels=false;
-    const est=await pipeline('depth-estimation','onnx-community/depth-anything-v2-small');
+    const est=window._depthEst||(window._depthEst=await pipeline('depth-estimation','onnx-community/depth-anything-v2-small'));
     msg.textContent='估深度中…';
     const url=curImgEl.src;
     const out=await est(url);
