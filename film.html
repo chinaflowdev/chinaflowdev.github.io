@@ -16,6 +16,7 @@ label{font-size:14px;color:#a89c86}input[type=range]{width:140px}
 <div class="row"><input type="file" id="file" accept="image/*"><span id="films"></span></div>
 <canvas id="c" width="960" height="640"></canvas>
 <div class="row">
+<label>胶片强度 <input type="range" id="strength" min="0" max="1" step="0.05" value="1"></label>
 <label>曝光 <input type="range" id="exp" min="-2" max="2" step="0.05" value="0"></label>
 <label>颗粒 <input type="range" id="grain" min="0" max="1" step="0.05" value="0.35"></label>
 <label>光晕 <input type="range" id="hal" min="0" max="1" step="0.05" value="0.4"></label>
@@ -35,7 +36,7 @@ const vs=`#version 300 es
 layout(location=0) in vec2 p;out vec2 uv;void main(){uv=p*0.5+0.5;gl_Position=vec4(p,0,1);}`;
 const fs=`#version 300 es
 precision highp float;in vec2 uv;out vec4 o;
-uniform sampler2D img,curve,depth;uniform float bokeh,focus,hasDepth,lensF,lens;uniform float expv,grain,hal,time,positive,noFilm;uniform vec2 res;
+uniform sampler2D img,curve,depth;uniform float bokeh,focus,hasDepth,lensF,lens;uniform float expv,grain,hal,time,positive,noFilm,strength;uniform vec2 res;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 vec3 film(vec3 c){
   c=pow(c,vec3(2.2))*exp2(expv);
@@ -67,7 +68,7 @@ void main(){
     }
     c=acc/w;
   }
-  vec3 f=noFilm>0.5?c:film(c);
+  vec3 f=noFilm>0.5?c:mix(c,film(c),strength);
   // halation: blurred highlights tinted red-orange
   vec3 blur=vec3(0);
   for(int i=0;i<8;i++){float a=float(i)*0.785;vec2 off=vec2(cos(a),sin(a))*6.0/res;
@@ -125,6 +126,7 @@ function draw(){gl.uniform1f(gl.getUniformLocation(prog,'expv'),+exp.value);
   gl.uniform1f(gl.getUniformLocation(prog,'time'),Math.random()*100);
   gl.uniform1f(gl.getUniformLocation(prog,'positive'),curFilm!=='none'&&FILMS[curFilm].type==='positive'?1:0);
   gl.uniform1f(gl.getUniformLocation(prog,'noFilm'),curFilm==='none'?1:0);
+  gl.uniform1f(gl.getUniformLocation(prog,'strength'),+document.getElementById('strength').value);
   gl.uniform2f(gl.getUniformLocation(prog,'res'),canvas.width,canvas.height);
   const fnum=+document.getElementById('fstop').value;
   gl.uniform1f(gl.getUniformLocation(prog,'bokeh'),fnum>=16?0:1);
@@ -133,7 +135,7 @@ function draw(){gl.uniform1f(gl.getUniformLocation(prog,'expv'),+exp.value);
   gl.uniform1f(gl.getUniformLocation(prog,'focus'),+document.getElementById('focus').value);
   gl.uniform1f(gl.getUniformLocation(prog,'hasDepth'),hasDepth);
   gl.drawArrays(gl.TRIANGLE_STRIP,0,4);}
-for(const id of ['exp','grain','hal','focus'])document.getElementById(id).oninput=draw;
+for(const id of ['exp','grain','hal','focus','strength'])document.getElementById(id).oninput=draw;
 document.getElementById('fstop').onchange=draw;
 document.getElementById('lens').onchange=draw;
 let depthData=null;
@@ -178,7 +180,7 @@ document.getElementById('depthBtn').onclick=async()=>{
   }catch(e){msg.textContent='失败：'+e.message}
 };
 document.getElementById('reset').onclick=()=>{
-  document.getElementById('exp').value=0;document.getElementById('grain').value=0.35;
+  document.getElementById('exp').value=0;document.getElementById('strength').value=1;document.getElementById('grain').value=0.35;
   document.getElementById('hal').value=0.4;document.getElementById('fstop').value='8';
   document.getElementById('focus').value=0.5;document.getElementById('lens').value='1';
   curFilm='none';
