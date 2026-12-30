@@ -37,8 +37,8 @@ vec3 film(vec3 c){
   vec3 d=vec3(texture(curve,vec2(le.r,0.5)).r,texture(curve,vec2(le.g,0.5)).g,texture(curve,vec2(le.b,0.5)).b);
   // dye density to transmission, slight cross-talk
   vec3 dens=vec3(d.r*1.15+d.g*0.08,d.g*1.1+d.b*0.06,d.b*1.12+d.r*0.05);
-  vec3 t=pow(vec3(10.0),-dens*1.35);
-  return pow(clamp(t*1.55,0.0,1.0),vec3(1.0/2.2));
+  vec3 t=pow(vec3(10.0),-(1.0-dens)*1.1);
+  return pow(clamp(t*1.35,0.0,1.0),vec3(1.0/2.2));
 }
 void main(){
   vec3 c=texture(img,uv).rgb;
