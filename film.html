@@ -19,6 +19,9 @@ label{font-size:14px;color:#6f6252}input[type=range]{width:140px}
 <label>曝光 <input type="range" id="exp" min="-2" max="2" step="0.05" value="0"></label>
 <label>颗粒 <input type="range" id="grain" min="0" max="1" step="0.05" value="0.35"></label>
 <label>光晕 <input type="range" id="hal" min="0" max="1" step="0.05" value="0.4"></label>
+<label>光圈虚化 <input type="range" id="bokeh" min="0" max="1" step="0.05" value="0"></label>
+<label>对焦 <input type="range" id="focus" min="0" max="1" step="0.01" value="0.5"></label>
+<button id="depthBtn">估深度</button><span id="depthMsg"></span>
 <button id="dl">下载 PNG</button>
 </div>
 </main>
@@ -29,7 +32,7 @@ const vs=`#version 300 es
 layout(location=0) in vec2 p;out vec2 uv;void main(){uv=p*0.5+0.5;gl_Position=vec4(p,0,1);}`;
 const fs=`#version 300 es
 precision highp float;in vec2 uv;out vec4 o;
-uniform sampler2D img,curve;uniform float expv,grain,hal,time,positive;uniform vec2 res;
+uniform sampler2D img,curve,depth;uniform float bokeh,focus,hasDepth;uniform float expv,grain,hal,time,positive;uniform vec2 res;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 vec3 film(vec3 c){
   c=pow(c,vec3(2.2))*exp2(expv);
@@ -43,6 +46,20 @@ vec3 film(vec3 c){
 }
 void main(){
   vec3 c=texture(img,uv).rgb;
+  if(hasDepth>0.5&&bokeh>0.01){
+    float d=texture(depth,uv).r;
+    float coc=clamp(abs(d-focus)*2.2,0.0,1.0)*bokeh;
+    float rad=coc*14.0;
+    vec3 acc=c;float w=1.0;
+    for(int i=0;i<24;i++){
+      float a=float(i)*2.39996;float rr=rad*sqrt((float(i)+0.5)/24.0);
+      vec2 off=vec2(cos(a),sin(a))*rr/res;
+      float dd=texture(depth,uv+off).r;
+      float ww=1.0-clamp(abs(dd-d)*3.0,0.0,0.85);
+      acc+=texture(img,uv+off).rgb*ww;w+=ww;
+    }
+    c=acc/w;
+  }
   vec3 f=film(c);
   // halation: blurred highlights tinted red-orange
   vec3 blur=vec3(0);
@@ -63,8 +80,8 @@ gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
 function tex(unit){const t=gl.createTexture();gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,t);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);return t}
-const imgTex=tex(0),curveTex=tex(1);
-gl.uniform1i(gl.getUniformLocation(prog,'img'),0);gl.uniform1i(gl.getUniformLocation(prog,'curve'),1);
+const imgTex=tex(0),curveTex=tex(1),depthTex=tex(2);let hasDepth=0,curImgEl=null;
+gl.uniform1i(gl.getUniformLocation(prog,'img'),0);gl.uniform1i(gl.getUniformLocation(prog,'curve'),1);gl.uniform1i(gl.getUniformLocation(prog,'depth'),2);
 let curFilm=Object.keys(FILMS)[0];
 function setCurve(){const f=FILMS[curFilm],data=new Uint8Array(256*4);
   for(let i=0;i<256;i++){data[i*4]=f.curves[0][i]*255;data[i*4+1]=f.curves[1][i]*255;data[i*4+2]=f.curves[2][i]*255;data[i*4+3]=255}
@@ -75,7 +92,7 @@ for(const k of Object.keys(FILMS)){const b=document.createElement('button');b.te
   if(k===curFilm)b.className='on';
   b.onclick=()=>{curFilm=k;[...filmsEl.children].forEach(x=>x.className='');b.className='on';setCurve();draw()};
   filmsEl.appendChild(b);}
-function loadImage(src){const im=new Image();im.onload=()=>{
+function loadImage(src){const im=new Image();im.onload=()=>{curImgEl=im;hasDepth=0;
   const scale=Math.min(1,1600/Math.max(im.width,im.height));
   canvas.width=Math.round(im.width*scale);canvas.height=Math.round(im.height*scale);
   gl.viewport(0,0,canvas.width,canvas.height);
@@ -98,8 +115,33 @@ function draw(){gl.uniform1f(gl.getUniformLocation(prog,'expv'),+exp.value);
   gl.uniform1f(gl.getUniformLocation(prog,'time'),Math.random()*100);
   gl.uniform1f(gl.getUniformLocation(prog,'positive'),FILMS[curFilm].type==='positive'?1:0);
   gl.uniform2f(gl.getUniformLocation(prog,'res'),canvas.width,canvas.height);
+  gl.uniform1f(gl.getUniformLocation(prog,'bokeh'),+document.getElementById('bokeh').value);
+  gl.uniform1f(gl.getUniformLocation(prog,'focus'),+document.getElementById('focus').value);
+  gl.uniform1f(gl.getUniformLocation(prog,'hasDepth'),hasDepth);
   gl.drawArrays(gl.TRIANGLE_STRIP,0,4);}
-for(const id of ['exp','grain','hal'])document.getElementById(id).oninput=draw;
+for(const id of ['exp','grain','hal','bokeh','focus'])document.getElementById(id).oninput=draw;
+document.getElementById('depthBtn').onclick=async()=>{
+  const msg=document.getElementById('depthMsg');msg.textContent='加载模型…';
+  try{
+    const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.3.3');
+    env.allowLocalModels=false;
+    const est=await pipeline('depth-estimation','onnx-community/depth-anything-v2-small');
+    msg.textContent='估深度中…';
+    const url=curImgEl.src;
+    const out=await est(url);
+    const dep=out.depth;
+    const dc2=document.createElement('canvas');dc2.width=dep.width;dc2.height=dep.height;
+    const cx=dc2.getContext('2d');const idata=cx.createImageData(dep.width,dep.height);
+    for(let i=0;i<dep.width*dep.height;i++){const v=dep.data[i];idata.data[i*4]=v;idata.data[i*4+1]=v;idata.data[i*4+2]=v;idata.data[i*4+3]=255}
+    cx.putImageData(idata,0,0);
+    gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,depthTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,dc2);
+    hasDepth=1;msg.textContent='深度好了，拖光圈滑杆';
+    if(+document.getElementById('bokeh').value===0)document.getElementById('bokeh').value=0.6;
+    draw();
+  }catch(e){msg.textContent='失败：'+e.message}
+};
 document.getElementById('dl').onclick=()=>{draw();const a=document.createElement('a');
   a.download='film-'+curFilm+'.png';a.href=canvas.toDataURL('image/png');a.click()};
 setCurve();
