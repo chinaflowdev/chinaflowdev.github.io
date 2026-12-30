@@ -113,7 +113,7 @@ x.fillStyle='#fff3c4';x.beginPath();x.arc(720,150,70,0,7);x.fill();
 x.fillStyle='#3f6b35';x.beginPath();x.moveTo(0,640);x.lineTo(300,360);x.lineTo(560,640);x.fill();
 x.fillStyle='#2f5527';x.beginPath();x.moveTo(380,640);x.lineTo(700,400);x.lineTo(960,640);x.fill();
 loadImage(dc.toDataURL());
-document.getElementById('file').onchange=e=>{const f=e.target.files[0];if(f)loadImage(URL.createObjectURL(f))};
+document.getElementById('file').onchange=e=>{const f=e.target.files[0];if(f){loadImage(URL.createObjectURL(f));setTimeout(()=>document.getElementById('depthBtn').click(),600)}};
 function draw(){gl.uniform1f(gl.getUniformLocation(prog,'expv'),+exp.value);
   gl.uniform1f(gl.getUniformLocation(prog,'grain'),+grain.value);
   gl.uniform1f(gl.getUniformLocation(prog,'hal'),+hal.value);
@@ -160,7 +160,15 @@ document.getElementById('depthBtn').onclick=async()=>{
     gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,depthTex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,dc2);
-    hasDepth=1;depthData=dep;msg.textContent='深度好了，点图对焦，拖光圈';
+    hasDepth=1;depthData=dep;
+    // auto focus: histogram peak of central region
+    const hist=new Array(32).fill(0);
+    for(let yy=Math.floor(dep.height*0.25);yy<dep.height*0.75;yy++)
+      for(let xx=Math.floor(dep.width*0.25);xx<dep.width*0.75;xx++)
+        hist[Math.min(31,dep.data[yy*dep.width+xx]>>3)]++;
+    let peak=0;for(let i=1;i<32;i++)if(hist[i]>hist[peak])peak=i;
+    document.getElementById('focus').value=(peak*8+4)/255;
+    msg.textContent='已自动对焦，点图可改';
     if(+document.getElementById('bokeh').value===0)document.getElementById('bokeh').value=0.55;
     draw();
   }catch(e){msg.textContent='失败：'+e.message}
