@@ -2,14 +2,14 @@
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Film Lab · 胶片模拟</title>
 <style>
-body{margin:0;background:#f7f3ea;color:#26221c;font-family:system-ui}
-header{padding:20px 24px 8px}h1{margin:0;font-size:26px}p{color:#6f6252}
+body{margin:0;background:#14120f;color:#efe9dc;font-family:system-ui}
+header{padding:20px 24px 8px}h1{margin:0;font-size:26px}p{color:#a89c86}
 main{padding:12px 24px 32px;display:grid;gap:16px;max-width:980px;margin:auto}
-canvas{width:100%;border-radius:14px;background:#ddd;box-shadow:0 8px 30px rgba(60,45,20,.18)}
+canvas{width:100%;border-radius:14px;background:#222;box-shadow:0 12px 40px rgba(0,0,0,.5)}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-button,select{font-size:15px;padding:9px 14px;border-radius:999px;border:1px solid #d8cdb8;background:#fff;cursor:pointer}
+button,select{font-size:15px;padding:9px 14px;border-radius:999px;border:1px solid #4a4234;background:#241f18;color:#efe9dc;cursor:pointer}
 button.on{background:#a8435f;color:#fff;border-color:#a8435f}
-label{font-size:14px;color:#6f6252}input[type=range]{width:140px}
+label{font-size:14px;color:#a89c86}input[type=range]{width:140px}
 </style></head><body>
 <header><h1>Film Lab</h1><p>按 SOLBE / spektrafilm 的原理再造：特性曲线、染料密度、颗粒、光晕。图片本地处理，不上服务器。胶片数据 CC BY-SA 4.0，Andrea Volpato。</p></header>
 <main>
@@ -23,7 +23,7 @@ label{font-size:14px;color:#6f6252}input[type=range]{width:140px}
 <label>光圈 f/<span id="fnum">2.8</span> <input type="range" id="bokeh" min="0" max="1" step="0.01" value="0"></label>
 <label>对焦 <input type="range" id="focus" min="0" max="1" step="0.01" value="0.5"></label><span>点图对焦</span>
 <button id="depthBtn">估深度</button><span id="depthMsg"></span>
-<button id="dl">下载 PNG</button>
+<button id="reset">重置</button><button id="dl">下载 PNG</button>
 </div>
 </main>
 <script>
@@ -33,7 +33,7 @@ const vs=`#version 300 es
 layout(location=0) in vec2 p;out vec2 uv;void main(){uv=p*0.5+0.5;gl_Position=vec4(p,0,1);}`;
 const fs=`#version 300 es
 precision highp float;in vec2 uv;out vec4 o;
-uniform sampler2D img,curve,depth;uniform float bokeh,focus,hasDepth,lensF,lens;uniform float expv,grain,hal,time,positive;uniform vec2 res;
+uniform sampler2D img,curve,depth;uniform float bokeh,focus,hasDepth,lensF,lens;uniform float expv,grain,hal,time,positive,noFilm;uniform vec2 res;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 vec3 film(vec3 c){
   c=pow(c,vec3(2.2))*exp2(expv);
@@ -65,7 +65,7 @@ void main(){
     }
     c=acc/w;
   }
-  vec3 f=film(c);
+  vec3 f=noFilm>0.5?c:film(c);
   // halation: blurred highlights tinted red-orange
   vec3 blur=vec3(0);
   for(int i=0;i<8;i++){float a=float(i)*0.785;vec2 off=vec2(cos(a),sin(a))*6.0/res;
@@ -88,11 +88,14 @@ function tex(unit){const t=gl.createTexture();gl.activeTexture(gl.TEXTURE0+unit)
 const imgTex=tex(0),curveTex=tex(1),depthTex=tex(2);let hasDepth=0,curImgEl=null;
 gl.uniform1i(gl.getUniformLocation(prog,'img'),0);gl.uniform1i(gl.getUniformLocation(prog,'curve'),1);gl.uniform1i(gl.getUniformLocation(prog,'depth'),2);
 let curFilm=Object.keys(FILMS)[0];
-function setCurve(){const f=FILMS[curFilm],data=new Uint8Array(256*4);
+function setCurve(){if(curFilm==='none')return;const f=FILMS[curFilm],data=new Uint8Array(256*4);
   for(let i=0;i<256;i++){data[i*4]=f.curves[0][i]*255;data[i*4+1]=f.curves[1][i]*255;data[i*4+2]=f.curves[2][i]*255;data[i*4+3]=255}
   gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,curveTex);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,256,1,0,gl.RGBA,gl.UNSIGNED_BYTE,data);}
 const filmsEl=document.getElementById('films');
+const noFilmBtn=document.createElement('button');noFilmBtn.textContent='无胶片';
+noFilmBtn.onclick=()=>{curFilm='none';[...filmsEl.children].forEach(x=>x.className='');noFilmBtn.className='on';draw()};
+filmsEl.appendChild(noFilmBtn);
 for(const k of Object.keys(FILMS)){const b=document.createElement('button');b.textContent=FILMS[k].name;
   if(k===curFilm)b.className='on';
   b.onclick=()=>{curFilm=k;[...filmsEl.children].forEach(x=>x.className='');b.className='on';setCurve();draw()};
@@ -118,7 +121,8 @@ function draw(){gl.uniform1f(gl.getUniformLocation(prog,'expv'),+exp.value);
   gl.uniform1f(gl.getUniformLocation(prog,'grain'),+grain.value);
   gl.uniform1f(gl.getUniformLocation(prog,'hal'),+hal.value);
   gl.uniform1f(gl.getUniformLocation(prog,'time'),Math.random()*100);
-  gl.uniform1f(gl.getUniformLocation(prog,'positive'),FILMS[curFilm].type==='positive'?1:0);
+  gl.uniform1f(gl.getUniformLocation(prog,'positive'),curFilm!=='none'&&FILMS[curFilm].type==='positive'?1:0);
+  gl.uniform1f(gl.getUniformLocation(prog,'noFilm'),curFilm==='none'?1:0);
   gl.uniform2f(gl.getUniformLocation(prog,'res'),canvas.width,canvas.height);
   const bv=+document.getElementById('bokeh').value;
   const fnum=bv<=0.01?16:Math.pow(2, 4.0-bv*3.0); // f/16 .. f/2
@@ -172,6 +176,14 @@ document.getElementById('depthBtn').onclick=async()=>{
     if(+document.getElementById('bokeh').value===0)document.getElementById('bokeh').value=0.55;
     draw();
   }catch(e){msg.textContent='失败：'+e.message}
+};
+document.getElementById('reset').onclick=()=>{
+  document.getElementById('exp').value=0;document.getElementById('grain').value=0.35;
+  document.getElementById('hal').value=0.4;document.getElementById('bokeh').value=0.55;
+  document.getElementById('focus').value=0.5;document.getElementById('lens').value='1';
+  curFilm=Object.keys(FILMS)[0];
+  [...filmsEl.children].forEach((x,i)=>x.className=i===1?'on':'');
+  setCurve();draw();
 };
 document.getElementById('dl').onclick=()=>{draw();const a=document.createElement('a');
   a.download='film-'+curFilm+'.png';a.href=canvas.toDataURL('image/png');a.click()};
