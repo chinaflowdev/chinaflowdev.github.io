@@ -21,7 +21,7 @@ label{font-size:14px;color:#a89c86}input[type=range]{width:140px}
 <label>光晕 <input type="range" id="hal" min="0" max="1" step="0.05" value="0.4"></label>
 <select id="lens"><option value="0">HC 50mm f/3.5</option><option value="1" selected>HC 80mm f/2.8</option><option value="2">HC 150mm f/3.2</option></select>
 <label>光圈 <select id="fstop">
-<option>1.4</option><option>1.8</option><option>2</option><option selected>2.8</option><option>3.2</option><option>3.5</option><option>4</option><option>5.6</option><option>8</option><option>11</option><option>16</option><option>22</option>
+<option>1.4</option><option>1.8</option><option>2</option><option>2.8</option><option>3.2</option><option>3.5</option><option>4</option><option>5.6</option><option selected>8</option><option>11</option><option>16</option><option>22</option>
 </select></label>
 <label>对焦 <input type="range" id="focus" min="0" max="1" step="0.01" value="0.5"></label><span>点图对焦</span>
 <button id="depthBtn">估深度</button><span id="depthMsg"></span>
@@ -174,13 +174,13 @@ document.getElementById('depthBtn').onclick=async()=>{
     let peak=0;for(let i=1;i<32;i++)if(hist[i]>hist[peak])peak=i;
     document.getElementById('focus').value=(peak*8+4)/255;
     msg.textContent='已自动对焦，点图可改';
-    if(+document.getElementById('bokeh').value===0)document.getElementById('fstop').value='2.8';
+    if(+document.getElementById('bokeh').value===0)document.getElementById('fstop').value='8';
     draw();
   }catch(e){msg.textContent='失败：'+e.message}
 };
 document.getElementById('reset').onclick=()=>{
   document.getElementById('exp').value=0;document.getElementById('grain').value=0.35;
-  document.getElementById('hal').value=0.4;document.getElementById('fstop').value='2.8';
+  document.getElementById('hal').value=0.4;document.getElementById('fstop').value='8';
   document.getElementById('focus').value=0.5;document.getElementById('lens').value='1';
   curFilm='none';
   [...filmsEl.children].forEach((x,i)=>x.className=i===0?'on':'');
