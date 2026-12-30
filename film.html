@@ -87,17 +87,17 @@ function tex(unit){const t=gl.createTexture();gl.activeTexture(gl.TEXTURE0+unit)
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);return t}
 const imgTex=tex(0),curveTex=tex(1),depthTex=tex(2);let hasDepth=0,curImgEl=null;
 gl.uniform1i(gl.getUniformLocation(prog,'img'),0);gl.uniform1i(gl.getUniformLocation(prog,'curve'),1);gl.uniform1i(gl.getUniformLocation(prog,'depth'),2);
-let curFilm=Object.keys(FILMS)[0];
+let curFilm='none';
 function setCurve(){if(curFilm==='none')return;const f=FILMS[curFilm],data=new Uint8Array(256*4);
   for(let i=0;i<256;i++){data[i*4]=f.curves[0][i]*255;data[i*4+1]=f.curves[1][i]*255;data[i*4+2]=f.curves[2][i]*255;data[i*4+3]=255}
   gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,curveTex);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,256,1,0,gl.RGBA,gl.UNSIGNED_BYTE,data);}
 const filmsEl=document.getElementById('films');
 const noFilmBtn=document.createElement('button');noFilmBtn.textContent='无胶片';
-noFilmBtn.onclick=()=>{curFilm='none';[...filmsEl.children].forEach(x=>x.className='');noFilmBtn.className='on';draw()};
+noFilmBtn.className='on';noFilmBtn.onclick=()=>{curFilm='none';[...filmsEl.children].forEach(x=>x.className='');noFilmBtn.className='on';draw()};
 filmsEl.appendChild(noFilmBtn);
 for(const k of Object.keys(FILMS)){const b=document.createElement('button');b.textContent=FILMS[k].name;
-  if(k===curFilm)b.className='on';
+  
   b.onclick=()=>{curFilm=k;[...filmsEl.children].forEach(x=>x.className='');b.className='on';setCurve();draw()};
   filmsEl.appendChild(b);}
 function loadImage(src){const im=new Image();im.onload=()=>{curImgEl=im;hasDepth=0;
@@ -125,10 +125,11 @@ function draw(){gl.uniform1f(gl.getUniformLocation(prog,'expv'),+exp.value);
   gl.uniform1f(gl.getUniformLocation(prog,'noFilm'),curFilm==='none'?1:0);
   gl.uniform2f(gl.getUniformLocation(prog,'res'),canvas.width,canvas.height);
   const bv=+document.getElementById('bokeh').value;
-  const fnum=bv<=0.01?16:Math.pow(2, 4.0-bv*3.0); // f/16 .. f/2
-  document.getElementById('fnum').textContent=fnum.toFixed(1);
+  const fnum=bv<=0.01?16:Math.pow(2, 4.0-bv*3.5); // f/16 .. f/1.4
+  const lensMax=[3.5,2.8,3.2][+document.getElementById('lens').value];
+  document.getElementById('fnum').textContent=Math.max(fnum,lensMax).toFixed(1);
   gl.uniform1f(gl.getUniformLocation(prog,'bokeh'),bv);
-  gl.uniform1f(gl.getUniformLocation(prog,'lensF'),fnum);
+  gl.uniform1f(gl.getUniformLocation(prog,'lensF'),Math.max(fnum,[3.5,2.8,3.2][+document.getElementById('lens').value]));
   gl.uniform1f(gl.getUniformLocation(prog,'lens'),+document.getElementById('lens').value);
   gl.uniform1f(gl.getUniformLocation(prog,'focus'),+document.getElementById('focus').value);
   gl.uniform1f(gl.getUniformLocation(prog,'hasDepth'),hasDepth);
@@ -181,8 +182,8 @@ document.getElementById('reset').onclick=()=>{
   document.getElementById('exp').value=0;document.getElementById('grain').value=0.35;
   document.getElementById('hal').value=0.4;document.getElementById('bokeh').value=0.55;
   document.getElementById('focus').value=0.5;document.getElementById('lens').value='1';
-  curFilm=Object.keys(FILMS)[0];
-  [...filmsEl.children].forEach((x,i)=>x.className=i===1?'on':'');
+  curFilm='none';
+  [...filmsEl.children].forEach((x,i)=>x.className=i===0?'on':'');
   setCurve();draw();
 };
 document.getElementById('dl').onclick=()=>{draw();const a=document.createElement('a');
