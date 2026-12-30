@@ -174,7 +174,6 @@ document.getElementById('depthBtn').onclick=async()=>{
     let peak=0;for(let i=1;i<32;i++)if(hist[i]>hist[peak])peak=i;
     document.getElementById('focus').value=(peak*8+4)/255;
     msg.textContent='已自动对焦，点图可改';
-    if(+document.getElementById('bokeh').value===0)document.getElementById('fstop').value='8';
     draw();
   }catch(e){msg.textContent='失败：'+e.message}
 };
