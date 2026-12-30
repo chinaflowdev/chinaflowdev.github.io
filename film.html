@@ -20,7 +20,9 @@ label{font-size:14px;color:#a89c86}input[type=range]{width:140px}
 <label>颗粒 <input type="range" id="grain" min="0" max="1" step="0.05" value="0.35"></label>
 <label>光晕 <input type="range" id="hal" min="0" max="1" step="0.05" value="0.4"></label>
 <select id="lens"><option value="0">HC 50mm f/3.5</option><option value="1" selected>HC 80mm f/2.8</option><option value="2">HC 150mm f/3.2</option></select>
-<label>光圈 f/<span id="fnum">2.8</span> <input type="range" id="bokeh" min="0" max="1" step="0.01" value="0"></label>
+<label>光圈 <select id="fstop">
+<option>1.4</option><option>1.8</option><option>2</option><option selected>2.8</option><option>3.2</option><option>3.5</option><option>4</option><option>5.6</option><option>8</option><option>11</option><option>16</option><option>22</option>
+</select></label>
 <label>对焦 <input type="range" id="focus" min="0" max="1" step="0.01" value="0.5"></label><span>点图对焦</span>
 <button id="depthBtn">估深度</button><span id="depthMsg"></span>
 <button id="reset">重置</button><button id="dl">下载 PNG</button>
@@ -124,17 +126,15 @@ function draw(){gl.uniform1f(gl.getUniformLocation(prog,'expv'),+exp.value);
   gl.uniform1f(gl.getUniformLocation(prog,'positive'),curFilm!=='none'&&FILMS[curFilm].type==='positive'?1:0);
   gl.uniform1f(gl.getUniformLocation(prog,'noFilm'),curFilm==='none'?1:0);
   gl.uniform2f(gl.getUniformLocation(prog,'res'),canvas.width,canvas.height);
-  const bv=+document.getElementById('bokeh').value;
-  const fnum=bv<=0.01?16:Math.pow(2, 4.0-bv*3.5); // f/16 .. f/1.4
-  const lensMax=[3.5,2.8,3.2][+document.getElementById('lens').value];
-  document.getElementById('fnum').textContent=Math.max(fnum,lensMax).toFixed(1);
-  gl.uniform1f(gl.getUniformLocation(prog,'bokeh'),bv);
-  gl.uniform1f(gl.getUniformLocation(prog,'lensF'),Math.max(fnum,[3.5,2.8,3.2][+document.getElementById('lens').value]));
+  const fnum=+document.getElementById('fstop').value;
+  gl.uniform1f(gl.getUniformLocation(prog,'bokeh'),fnum>=16?0:1);
+  gl.uniform1f(gl.getUniformLocation(prog,'lensF'),fnum);
   gl.uniform1f(gl.getUniformLocation(prog,'lens'),+document.getElementById('lens').value);
   gl.uniform1f(gl.getUniformLocation(prog,'focus'),+document.getElementById('focus').value);
   gl.uniform1f(gl.getUniformLocation(prog,'hasDepth'),hasDepth);
   gl.drawArrays(gl.TRIANGLE_STRIP,0,4);}
-for(const id of ['exp','grain','hal','bokeh','focus'])document.getElementById(id).oninput=draw;
+for(const id of ['exp','grain','hal','focus'])document.getElementById(id).oninput=draw;
+document.getElementById('fstop').onchange=draw;
 document.getElementById('lens').onchange=draw;
 let depthData=null;
 canvas.addEventListener('click',e=>{
@@ -174,13 +174,13 @@ document.getElementById('depthBtn').onclick=async()=>{
     let peak=0;for(let i=1;i<32;i++)if(hist[i]>hist[peak])peak=i;
     document.getElementById('focus').value=(peak*8+4)/255;
     msg.textContent='已自动对焦，点图可改';
-    if(+document.getElementById('bokeh').value===0)document.getElementById('bokeh').value=0.55;
+    if(+document.getElementById('bokeh').value===0)document.getElementById('fstop').value='2.8';
     draw();
   }catch(e){msg.textContent='失败：'+e.message}
 };
 document.getElementById('reset').onclick=()=>{
   document.getElementById('exp').value=0;document.getElementById('grain').value=0.35;
-  document.getElementById('hal').value=0.4;document.getElementById('bokeh').value=0.55;
+  document.getElementById('hal').value=0.4;document.getElementById('fstop').value='2.8';
   document.getElementById('focus').value=0.5;document.getElementById('lens').value='1';
   curFilm='none';
   [...filmsEl.children].forEach((x,i)=>x.className=i===0?'on':'');
