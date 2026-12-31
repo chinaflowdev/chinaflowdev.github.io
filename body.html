@@ -3,8 +3,10 @@
 <title>代码人体 · 骨架肌肉软组织</title>
 <style>
 body{margin:0;background:#141210;color:#ece5d8;font-family:system-ui,sans-serif;overflow:hidden}
-#hud{position:fixed;left:14px;top:12px;z-index:5;background:rgba(20,18,16,.72);padding:12px 14px;border-radius:12px;max-width:300px}
-#hud h1{font-size:17px;margin:0 0 6px}#hud p{font-size:12.5px;line-height:1.55;color:#b8ae9c;margin:0 0 10px}
+#hud{position:fixed;left:10px;right:10px;bottom:10px;top:auto;z-index:5;background:rgba(20,18,16,.78);padding:10px 12px;border-radius:12px;max-height:42vh;overflow-y:auto}
+@media(min-width:700px){#hud{left:14px;right:auto;top:12px;bottom:auto;max-width:300px;max-height:none}}
+#hud h1{font-size:17px;margin:0 0 6px}#hud p{font-size:12px;line-height:1.5;color:#b8ae9c;margin:0 0 8px}
+@media(max-width:699px){#hud p{display:none}#hud h1{font-size:15px}}
 .row{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
 button{background:#2a251f;color:#ece5d8;border:1px solid #4a4236;border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer}
 button.on{background:#c9a86a;color:#1c1710;border-color:#c9a86a}
@@ -31,7 +33,7 @@ import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x141210);
 scene.fog=new THREE.Fog(0x141210,8,18);
-const cam=new THREE.PerspectiveCamera(42,innerWidth/innerHeight,.1,50);cam.position.set(2.6,1.7,3.4);
+const cam=new THREE.PerspectiveCamera(42,innerWidth/innerHeight,.1,50);cam.position.set(innerWidth<700?2.2:2.6,1.7,innerWidth<700?4.2:3.4);
 const ren=new THREE.WebGLRenderer({antialias:true});ren.setSize(innerWidth,innerHeight);ren.setPixelRatio(Math.min(devicePixelRatio,2));
 ren.shadowMap.enabled=true;document.body.appendChild(ren.domElement);
 const ctl=new OrbitControls(cam,ren.domElement);ctl.target.set(0,0.95,0);ctl.enableDamping=true;
