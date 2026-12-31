@@ -51,12 +51,14 @@ const geo=new THREE.BufferGeometry();
 geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
 geo.setIndex(new THREE.BufferAttribute(idx,1));
 geo.computeVertexNormals();
-const skinMat=new THREE.MeshPhysicalMaterial({color:0xf2c9a4,roughness:.42,sheen:0.25,sheenColor:new THREE.Color(0xffd9b0),clearcoat:0.08,side:THREE.DoubleSide});
+const skinMat=new THREE.MeshPhysicalMaterial({color:0xf2c9a4,roughness:.42,sheen:0.12,sheenColor:new THREE.Color(0xffd9b0),clearcoat:0.08,side:THREE.DoubleSide});
 skinMat.onBeforeCompile=sh=>{
   sh.fragmentShader=sh.fragmentShader.replace('#include <emissivemap_fragment>',
   `#include <emissivemap_fragment>
    float fres=pow(1.0-abs(dot(normalize(vViewPosition),normal)),2.0);
-   totalEmissiveRadiance+=vec3(0.35,0.12,0.08)*fres*0.15;`);
+   totalEmissiveRadiance+=vec3(0.35,0.12,0.08)*fres*0.10;
+       float n=fract(sin(dot(floor(vViewPosition.xy*220.0),vec2(12.9898,78.233)))*43758.5453);
+       totalEmissiveRadiance+=vec3(0.02,0.008,0.006)*(n-0.5);`);
 };
 const skin=new THREE.Mesh(geo,skinMat);
 skin.castShadow=true;scene.add(skin);
@@ -64,9 +66,9 @@ const wire=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0xc9a86a,wirefr
 wire.visible=false;scene.add(wire);
 const basePos=pos.slice();
 const softRegions=[
- {yMin:1.22,k:55,c:4.5,x:0,y:0,vx:0,vy:0},
- {yMin:0.85,k:70,c:5.5,x:0,y:0,vx:0,vy:0},
- {yMin:0,k:90,c:7,x:0,y:0,vx:0,vy:0}];
+ {yMin:1.22,k:48,c:6.5,x:0,y:0,vx:0,vy:0},
+ {yMin:0.85,k:62,c:7.5,x:0,y:0,vx:0,vy:0},
+ {yMin:0,k:80,c:9,x:0,y:0,vx:0,vy:0}];
 let jumpT=-1,bend=0,squash=1;
 const clock=new THREE.Clock();
 function animate(){
@@ -88,7 +90,7 @@ function animate(){
   for(const r of softRegions){
     r.vy+=(-r.k*(r.y+jump*0.9)-r.c*r.vy-2.2)*dt;
     r.vx+=(-r.k*r.x-r.c*r.vx+Math.sin(t*1.4)*0.5)*dt;
-    r.y+=r.vy*dt;r.x+=r.vx*dt;
+    r.y=Math.max(-0.045,Math.min(0.045,r.y+r.vy*dt));r.x=Math.max(-0.03,Math.min(0.03,r.x+r.vx*dt));
   }
   const pa=geo.attributes.position.array;
   for(let i=0;i<nv;i++){
@@ -96,7 +98,10 @@ function animate(){
     const r=basePos[j+1]>1.22?softRegions[0]:basePos[j+1]>0.85?softRegions[1]:softRegions[2];
     pa[j]=basePos[j]+resA[j]*resCoef.a+resB[j]*resCoef.b+resC[j]*resCoef.c+r.x*w;
     pa[j+1]=(basePos[j+1]+resA[j+1]*resCoef.a+resB[j+1]*resCoef.b+resC[j+1]*resCoef.c)*squash+r.y*w;
-    pa[j+2]=basePos[j+2]+resA[j+2]*resCoef.a+resB[j+2]*resCoef.b+resC[j+2]*resCoef.c-r.y*0.45*w
+    const nz=Math.sign(basePos[j+2]+0.11);
+    const muscle=bend*0.012*(Math.exp(-((basePos[j+1]-0.72)**2)/0.03)+Math.exp(-((basePos[j+1]-0.38)**2)/0.02));
+    pa[j]+=Math.sign(basePos[j])*muscle;
+    pa[j+2]=basePos[j+2]+resA[j+2]*resCoef.a+resB[j+2]*resCoef.b+resC[j+2]*resCoef.c+nz*(-r.y*0.55*w)+nz*muscle
       -bend*0.10*Math.exp(-((basePos[j+1]-0.52)**2)/0.02)
       -bend*0.05*Math.exp(-((basePos[j+1]-0.95)**2)/0.03);
   }
