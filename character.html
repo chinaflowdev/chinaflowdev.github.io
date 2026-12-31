@@ -33,20 +33,26 @@ const key=new THREE.DirectionalLight(0xffe8c8,2.4);key.position.set(3,5,2);key.c
 const rim=new THREE.DirectionalLight(0x9db8ff,1.1);rim.position.set(-3,3,-3);scene.add(rim);
 const ground=new THREE.Mesh(new THREE.CircleGeometry(2.6,48),new THREE.MeshStandardMaterial({color:0x241e17,roughness:1}));
 ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
-const buf=await (await fetch('character_mesh_v8.bin')).arrayBuffer();
+const buf=await (await fetch('character_mesh_v9.bin')).arrayBuffer();
 const dv=new DataView(buf);
 const nv=dv.getUint32(0,true),nf=dv.getUint32(4,true);
-const pos=new Float32Array(buf,8,nv*3);
-const idx=new Uint32Array(buf,8+nv*12,nf*3);
-const softW=new Float32Array(buf,8+nv*12+nf*12,nv);
-const resOff=8+nv*12+nf*12+nv*4;
-const resA=new Float32Array(buf,resOff,nv*3);
-const resB=new Float32Array(buf,resOff+nv*12,nv*3);
-const resC=new Float32Array(buf,resOff+nv*24,nv*3);
-const resCoef={a:0,b:0,c:0};
-for(const k of ['a','b','c']){
-  document.getElementById('r-'+k).oninput=e=>resCoef[k]=parseFloat(e.target.value);
-}
+let off=8;
+const qpos=new Int16Array(buf,off,nv*3);off+=nv*6;
+const basePos=new Float32Array(nv*3);
+for(let i=0;i<nv*3;i++)basePos[i]=(qpos[i]+32768)/65535*3-1;
+const idx=new Uint32Array(buf,off,nf*3);off+=nf*12;
+const softW8=new Uint8Array(buf,off,nv);off+=nv;
+const softW=new Float32Array(nv);
+for(let i=0;i<nv;i++)softW[i]=softW8[i]/255;
+const resArr=[];
+for(let k=0;k<3;k++){const q=new Int16Array(buf,off,nv*3);off+=nv*6;
+  const r=new Float32Array(nv*3);
+  for(let i=0;i<nv*3;i++)r[i]=q[i]*0.001;
+  resArr.push(r);}
+const [resA,resB,resC]=resArr;
+const gw8=new Uint8Array(buf,off,nv*8);
+const gw=new Float32Array(nv*8);
+for(let i=0;i<nv*8;i++)gw[i]=gw8[i]/255;
 const geo=new THREE.BufferGeometry();
 geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
 geo.setIndex(new THREE.BufferAttribute(idx,1));
