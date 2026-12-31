@@ -67,25 +67,25 @@ let soft={x:0,y:0,z:0,vx:0,vy:0,vz:0};
 let jumpT=-1;
 function makeEye(x){
   const g=new THREE.Group();
-  const white=new THREE.Mesh(new THREE.SphereGeometry(0.021,24,18),
+  const white=new THREE.Mesh(new THREE.SphereGeometry(0.016,24,18),
     new THREE.MeshPhysicalMaterial({color:0xffffff,roughness:.15,clearcoat:1}));
   const iris=new THREE.Mesh(new THREE.CircleGeometry(0.0105,24),
     new THREE.MeshBasicMaterial({color:0x4a2c18}));
-  iris.position.z=0.0195;
+  iris.position.z=0.0145;
   const pupil=new THREE.Mesh(new THREE.CircleGeometry(0.005,20),
     new THREE.MeshBasicMaterial({color:0x0a0605}));
-  pupil.position.z=0.0202;
+  pupil.position.z=0.0152;
   const glint=new THREE.Mesh(new THREE.CircleGeometry(0.0032,12),
     new THREE.MeshBasicMaterial({color:0xffffff}));
-  glint.position.set(0.004,0.005,0.0208);
+  glint.position.set(0.003,0.004,0.0158);
   g.add(white,iris,pupil,glint);
-  g.position.set(x,1.685,0.005);
+  g.position.set(x,1.685,-0.018);
   return g;
 }
-const eyeL=makeEye(-0.034),eyeR=makeEye(0.034);
+const eyeL=makeEye(-0.032),eyeR=makeEye(0.032);
 scene.add(eyeL,eyeR);
 // 服装：上衣截面片 + 裙片，贴身体表面外扩
-function garment(y0,y1,r0,r1,color){
+function garment(y0,y1,r0,r1,color,cz= -0.08,zs=0.92){
   const pts=[];
   for(let i=0;i<=20;i++){
     const t=i/20,y=y0+(y1-y0)*t,r=r0+(r1-r0)*t;
@@ -93,11 +93,11 @@ function garment(y0,y1,r0,r1,color){
   }
   const g=new THREE.LatheGeometry(pts,40);
   const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color,roughness:.7,side:THREE.DoubleSide}));
-  m.scale.set(1,1,0.78);m.position.z=-0.11;
+  m.scale.set(1,1,zs);m.position.z=cz;
   return m;
 }
-const top=garment(1.18,1.46,0.155,0.175,0x8a4a5a);
-const skirt=garment(0.78,1.06,0.24,0.185,0x3a3f52);
+const top=garment(1.16,1.47,0.185,0.205,0x8a4a5a,-0.075,0.95);
+const skirt=garment(0.76,1.07,0.265,0.215,0x3a3f52,-0.13,0.92);
 scene.add(top,skirt);
 const clock=new THREE.Clock();
 function animate(){
