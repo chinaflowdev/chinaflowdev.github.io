@@ -1,0 +1,32 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MHR 骨架表面</title><style>
+body{margin:0;background:#141210;color:#ece5d8;font-family:system-ui,sans-serif;overflow:hidden}
+#hud{position:fixed;left:10px;bottom:10px;z-index:5;background:rgba(20,18,16,.78);padding:8px 12px;border-radius:12px;max-width:260px}
+#hud h1{font-size:15px;margin:0 0 4px}#hud p{font-size:12px;color:#b8ae9c;margin:0;line-height:1.5}
+#about{position:fixed;right:14px;top:12px;z-index:5;background:#ece5d8;color:#141210;border-radius:999px;padding:7px 14px;font-size:13px;text-decoration:none;font-weight:600}
+</style></head><body>
+<a id="about" href="https://x.com/_chinaflow" target="_blank">𝕏 关于我</a>
+<div id="hud"><h1>MHR 骨架表面</h1><p>Meta 开源人体模型，18439 顶点、127 关节。点云是表面采样，金点是关节。拖动旋转。</p></div>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x141210);
+const cam=new THREE.PerspectiveCamera(42,innerWidth/innerHeight,.1,50);cam.position.set(2.2,1.6,3.6);
+const ren=new THREE.WebGLRenderer({antialias:true});ren.setSize(innerWidth,innerHeight);document.body.appendChild(ren.domElement);
+const ctl=new OrbitControls(cam,ren.domElement);ctl.target.set(0,0.9,0);ctl.enableDamping=true;
+const data=await (await fetch('mhr_neutral.json')).json();
+function points(list,color,size){
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(list.flat(),3));
+  return new THREE.Points(g,new THREE.PointsMaterial({color,size,sizeAttenuation:true}));
+}
+scene.add(points(data.verts,0xf0c8a8,0.008));
+scene.add(points(data.joints,0xc9a86a,0.02));
+const ground=new THREE.Mesh(new THREE.CircleGeometry(2.4,48),new THREE.MeshStandardMaterial({color:0x241e17}));
+ground.rotation.x=-Math.PI/2;scene.add(ground);
+scene.add(new THREE.HemisphereLight(0xfff2e0,0x33291d,1.2));
+function animate(){requestAnimationFrame(animate);ctl.update();ren.render(scene,cam);}
+animate();
+addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight);});
+</script></body></html>
