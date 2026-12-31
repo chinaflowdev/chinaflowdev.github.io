@@ -36,7 +36,7 @@ scene.fog=new THREE.Fog(0x141210,8,18);
 const cam=new THREE.PerspectiveCamera(42,innerWidth/innerHeight,.1,50);cam.position.set(innerWidth<700?2.2:2.6,1.7,innerWidth<700?4.2:3.4);
 const ren=new THREE.WebGLRenderer({antialias:true});ren.setSize(innerWidth,innerHeight);ren.setPixelRatio(Math.min(devicePixelRatio,2));
 ren.shadowMap.enabled=true;document.body.appendChild(ren.domElement);
-const ctl=new OrbitControls(cam,ren.domElement);ctl.target.set(0,0.95,0);ctl.enableDamping=true;
+const ctl=new OrbitControls(cam,ren.domElement);ctl.target.set(0,1.05,0);ctl.enableDamping=true;
 scene.add(new THREE.HemisphereLight(0xfff2e0,0x33291d,1.1));
 const key=new THREE.DirectionalLight(0xffe8c8,2.2);key.position.set(3,5,2);key.castShadow=true;scene.add(key);
 const rim=new THREE.DirectionalLight(0x9db8ff,1.0);rim.position.set(-3,3,-3);scene.add(rim);
@@ -51,7 +51,7 @@ const BONES={
  hipL:['pelvis',[0.10,-0.04,0]], kneeL:['hipL',[0,-0.44,0]], ankleL:['kneeL',[0,-0.44,0]],
  hipR:['pelvis',[-0.10,-0.04,0]], kneeR:['hipR',[0,-0.44,0]], ankleR:['kneeR',[0,-0.44,0]],
 };
-const joints={};const root=new THREE.Group();scene.add(root);
+const joints={};const root=new THREE.Group();root.scale.set(0.96,1.18,0.96);scene.add(root);
 for(const [name,[parent,pos]] of Object.entries(BONES)){
   const g=new THREE.Group();g.position.set(...pos);
   (parent?joints[parent]:root).add(g);joints[name]=g;
