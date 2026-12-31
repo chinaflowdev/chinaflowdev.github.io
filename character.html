@@ -67,15 +67,23 @@ const softRegions=[
  {yMin:1.22,k:55,c:4.5,x:0,y:0,vx:0,vy:0},
  {yMin:0.85,k:70,c:5.5,x:0,y:0,vx:0,vy:0},
  {yMin:0,k:90,c:7,x:0,y:0,vx:0,vy:0}];
-let jumpT=-1;
+let jumpT=-1,bend=0,squash=1;
 const clock=new THREE.Clock();
 function animate(){
   requestAnimationFrame(animate);
   const t=clock.elapsedTime,dt=Math.min(clock.getDelta(),0.033)||0.016;
   skin.position.y=Math.sin(t*1.4)*0.004;wire.position.y=skin.position.y;
   // 软组织弹簧：目标随身体运动滞后，重力垂坠
-  const jump=jumpT>=0?Math.sin(Math.min((t-jumpT)/0.9,1)*Math.PI)*0.16:0;
-  if(jumpT>=0&&(t-jumpT)>0.95)jumpT=-1;
+  let jump=0;bend=0;squash=1;
+  if(jumpT>=0){
+    const jt=t-jumpT;
+    if(jt<0.28){const u=jt/0.28,e=u*u*(3-2*u);squash=1-0.09*e;bend=e;}
+    else if(jt<0.95){const u=(jt-0.28)/0.67;jump=0.24*4*u*(1-u);
+      squash=1+0.035*Math.sin(u*Math.PI);bend=Math.max(0,1-u*2.2)*0.7+Math.max(0,u-0.75)*2.4;}
+    else if(jt<1.3){const u=(jt-0.95)/0.35,e=Math.sin(u*Math.PI);
+      squash=1-0.10*e;bend=e;}
+    else jumpT=-1;
+  }
   skin.position.y+=jump;wire.position.y=skin.position.y;
   for(const r of softRegions){
     r.vy+=(-r.k*(r.y+jump*0.9)-r.c*r.vy-2.2)*dt;
@@ -87,8 +95,10 @@ function animate(){
     const w=softW[i],j=i*3;
     const r=basePos[j+1]>1.22?softRegions[0]:basePos[j+1]>0.85?softRegions[1]:softRegions[2];
     pa[j]=basePos[j]+resA[j]*resCoef.a+resB[j]*resCoef.b+resC[j]*resCoef.c+r.x*w;
-    pa[j+1]=basePos[j+1]+resA[j+1]*resCoef.a+resB[j+1]*resCoef.b+resC[j+1]*resCoef.c+r.y*w;
-    pa[j+2]=basePos[j+2]+resA[j+2]*resCoef.a+resB[j+2]*resCoef.b+resC[j+2]*resCoef.c-r.y*0.45*w;
+    pa[j+1]=(basePos[j+1]+resA[j+1]*resCoef.a+resB[j+1]*resCoef.b+resC[j+1]*resCoef.c)*squash+r.y*w;
+    pa[j+2]=basePos[j+2]+resA[j+2]*resCoef.a+resB[j+2]*resCoef.b+resC[j+2]*resCoef.c-r.y*0.45*w
+      -bend*0.10*Math.exp(-((basePos[j+1]-0.52)**2)/0.02)
+      -bend*0.05*Math.exp(-((basePos[j+1]-0.95)**2)/0.03);
   }
   geo.attributes.position.needsUpdate=true;
   geo.computeVertexNormals();
