@@ -69,7 +69,7 @@ const softRegions=[
  {yMin:1.22,k:48,c:6.5,x:0,y:0,vx:0,vy:0},
  {yMin:0.85,k:62,c:7.5,x:0,y:0,vx:0,vy:0},
  {yMin:0,k:80,c:9,x:0,y:0,vx:0,vy:0}];
-let jumpT=-1,bend=0,squash=1;
+let jumpT=-1,bend=0,squash=1,prevJump=0,prevBend=0,muscleAct=0;
 const clock=new THREE.Clock();
 function animate(){
   requestAnimationFrame(animate);
@@ -87,9 +87,11 @@ function animate(){
     else jumpT=-1;
   }
   skin.position.y+=jump;wire.position.y=skin.position.y;
+  const jumpVel=dt>0?(jump-prevJump)/dt:0;prevJump=jump;
+  muscleAct=Math.min(1,Math.abs(bend-prevBend)/Math.max(dt,0.001)*0.55+bend*0.45);prevBend=bend;
   for(const r of softRegions){
-    r.vy+=(-r.k*(r.y+jump*0.9)-r.c*r.vy-2.2)*dt;
-    r.vx+=(-r.k*r.x-r.c*r.vx+Math.sin(t*1.4)*0.5)*dt;
+    r.vy+=(-r.k*(r.y+jumpVel*0.028)-r.c*r.vy-2.2)*dt;
+    r.vx+=(-r.k*r.x-r.c*r.vx+jumpVel*0.35)*dt;
     r.y=Math.max(-0.045,Math.min(0.045,r.y+r.vy*dt));r.x=Math.max(-0.03,Math.min(0.03,r.x+r.vx*dt));
   }
   const pa=geo.attributes.position.array;
@@ -99,7 +101,7 @@ function animate(){
     pa[j]=basePos[j]+resA[j]*resCoef.a+resB[j]*resCoef.b+resC[j]*resCoef.c+r.x*w;
     pa[j+1]=(basePos[j+1]+resA[j+1]*resCoef.a+resB[j+1]*resCoef.b+resC[j+1]*resCoef.c)*squash+r.y*w;
     const nz=Math.sign(basePos[j+2]+0.11);
-    const muscle=bend*0.012*(Math.exp(-((basePos[j+1]-0.72)**2)/0.03)+Math.exp(-((basePos[j+1]-0.38)**2)/0.02));
+    const muscle=muscleAct*0.014*(Math.exp(-((basePos[j+1]-0.72)**2)/0.03)+Math.exp(-((basePos[j+1]-0.38)**2)/0.02));
     pa[j]+=Math.sign(basePos[j])*muscle;
     pa[j+2]=basePos[j+2]+resA[j+2]*resCoef.a+resB[j+2]*resCoef.b+resC[j+2]*resCoef.c+nz*(-r.y*0.55*w)+nz*muscle
       -bend*0.10*Math.exp(-((basePos[j+1]-0.52)**2)/0.02)
