@@ -10,8 +10,8 @@ button.on{background:#c9a86a;color:#1c1710;border-color:#c9a86a}
 </style></head><body>
 <a id="about" href="https://x.com/_chinaflow" target="_blank">𝕏 关于我</a>
 <div id="hud"><h1 id="t">代码女性角色 <span style="font-size:12px;color:#b8ae9c">▾</span></h1>
-<div id="body"><p>MHR 真实人体网格，18439 顶点。拖动旋转，滚轮缩放。</p>
-<div class="row"><button id="b-skin" class="on">皮肤</button><button id="b-wire">线框</button><button id="b-spin" class="on">旋转</button></div></div></div>
+<div id="body"><p>Anny 女性网格，13718 顶点。软组织贴合胸壁，跳跃看晃动。拖动旋转。</p>
+<div class="row"><button id="b-skin" class="on">皮肤</button><button id="b-wire">线框</button><button id="b-spin" class="on">旋转</button><button id="b-jump">跳跃</button></div></div></div>
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
 <script type="module">
 import * as THREE from 'three';
@@ -33,6 +33,7 @@ const dv=new DataView(buf);
 const nv=dv.getUint32(0,true),nf=dv.getUint32(4,true);
 const pos=new Float32Array(buf,8,nv*3);
 const idx=new Uint32Array(buf,8+nv*12,nf*3);
+const softW=new Float32Array(buf,8+nv*12+nf*12,nv);
 const geo=new THREE.BufferGeometry();
 geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
 geo.setIndex(new THREE.BufferAttribute(idx,1));
@@ -41,11 +42,33 @@ const skin=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:0xf0c8a8,rou
 skin.castShadow=true;scene.add(skin);
 const wire=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0xc9a86a,wireframe:true,transparent:true,opacity:.25}));
 wire.visible=false;scene.add(wire);
+const basePos=pos.slice();
+let soft={x:0,y:0,z:0,vx:0,vy:0,vz:0};
+let jumpT=-1;
 const clock=new THREE.Clock();
 function animate(){
   requestAnimationFrame(animate);
-  const t=clock.elapsedTime;
+  const t=clock.elapsedTime,dt=Math.min(clock.getDelta(),0.033)||0.016;
   skin.position.y=Math.sin(t*1.4)*0.004;wire.position.y=skin.position.y;
+  // 软组织弹簧：目标随身体运动滞后，重力垂坠
+  const jump=jumpT>=0?Math.sin(Math.min((t-jumpT)/0.9,1)*Math.PI)*0.16:0;
+  if(jumpT>=0&&(t-jumpT)>0.95)jumpT=-1;
+  skin.position.y+=jump;wire.position.y=skin.position.y;
+  const k=90,c=7;
+  soft.vy+=(-k*(soft.y+jump*0.85)-c*soft.vy-1.2)*dt;
+  soft.vx+=(-k*soft.x-c*soft.vx+Math.sin(t*1.4)*0.6)*dt;
+  soft.y+=soft.vy*dt;soft.x+=soft.vx*dt;
+  const pa=geo.attributes.position.array;
+  for(let i=0;i<nv;i++){
+    const w=softW[i];
+    if(w>0.01){
+      pa[i*3]=basePos[i*3]+soft.x*w;
+      pa[i*3+1]=basePos[i*3+1]+soft.y*w;
+      pa[i*3+2]=basePos[i*3+2]+Math.abs(soft.y)*0.35*w;
+    }
+  }
+  geo.attributes.position.needsUpdate=true;
+  geo.computeVertexNormals();
   ctl.update();ren.render(scene,cam);
 }
 animate();
@@ -54,4 +77,5 @@ let open=true;
 document.getElementById('t').onclick=()=>{open=!open;document.getElementById('body').style.display=open?'':'none';};
 const tog=(id,fn)=>{const el=document.getElementById(id);el.onclick=()=>{el.classList.toggle('on');fn(el.classList.contains('on'));};};
 tog('b-skin',v=>skin.visible=v);tog('b-wire',v=>wire.visible=v);tog('b-spin',v=>ctl.autoRotate=v);
+document.getElementById('b-jump').onclick=()=>{jumpT=clock.elapsedTime;};
 </script></body></html>
