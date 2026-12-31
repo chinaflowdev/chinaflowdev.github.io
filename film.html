@@ -69,16 +69,17 @@ void main(){
     }
     c=acc/w;
   }
-  vec3 f=noFilm>0.5?c:mix(c,film(c),strength);
+  vec3 f=noFilm>0.5?c*exp2(expv):mix(c,film(c),strength);
+  float filmAmt=noFilm>0.5?0.0:strength;
   // halation: blurred highlights tinted red-orange
   vec3 blur=vec3(0);
   for(int i=0;i<8;i++){float a=float(i)*0.785;vec2 off=vec2(cos(a),sin(a))*6.0/res;
     blur+=texture(img,uv+off).rgb;}
   blur/=8.0;
   float hi=smoothstep(0.55,1.0,max(blur.r,max(blur.g,blur.b)));
-  f+=vec3(0.55,0.16,0.05)*hi*hal*0.35;
+  f+=vec3(0.55,0.16,0.05)*hi*hal*0.35*filmAmt;
   float lum=dot(f,vec3(0.299,0.587,0.114));f=mix(vec3(lum),f,sat);
-  float g=(hash(uv*res+time)-0.5)*grain*0.16*(1.0-abs(f.g-0.5));
+  float g=(hash(uv*res+time)-0.5)*grain*0.16*(1.0-abs(f.g-0.5))*filmAmt;
   f+=g;
   o=vec4(clamp(f,0.0,1.0),1.0);
 }`;
