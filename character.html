@@ -33,7 +33,7 @@ const key=new THREE.DirectionalLight(0xffe8c8,2.4);key.position.set(3,5,2);key.c
 const rim=new THREE.DirectionalLight(0x9db8ff,1.1);rim.position.set(-3,3,-3);scene.add(rim);
 const ground=new THREE.Mesh(new THREE.CircleGeometry(2.6,48),new THREE.MeshStandardMaterial({color:0x241e17,roughness:1}));
 ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
-const buf=await (await fetch('character_mesh_v6.bin')).arrayBuffer();
+const buf=await (await fetch('character_mesh_v7.bin')).arrayBuffer();
 const dv=new DataView(buf);
 const nv=dv.getUint32(0,true),nf=dv.getUint32(4,true);
 const pos=new Float32Array(buf,8,nv*3);
@@ -69,7 +69,7 @@ const softRegions=[
  {yMin:1.22,k:48,c:6.5,x:0,y:0,vx:0,vy:0},
  {yMin:0.85,k:62,c:7.5,x:0,y:0,vx:0,vy:0},
  {yMin:0,k:80,c:9,x:0,y:0,vx:0,vy:0}];
-let jumpT=-1,bend=0,squash=1,prevJump=0,prevBend=0,muscleAct=0;
+let jumpT=-1,bend=0,squash=1,prevJump=0,prevBend=0,muscleAct=0,boneY=0,boneZ=0;
 const clock=new THREE.Clock();
 function animate(){
   requestAnimationFrame(animate);
@@ -99,13 +99,24 @@ function animate(){
     const w=softW[i],j=i*3;
     const r=basePos[j+1]>1.22?softRegions[0]:basePos[j+1]>0.85?softRegions[1]:softRegions[2];
     pa[j]=basePos[j]+resA[j]*resCoef.a+resB[j]*resCoef.b+resC[j]*resCoef.c+r.x*w;
-    pa[j+1]=(basePos[j+1]+resA[j+1]*resCoef.a+resB[j+1]*resCoef.b+resC[j+1]*resCoef.c)*squash+r.y*w;
+    // 骨骼蒙皮：髋屈曲、膝屈曲、脊柱前倾
+    const gi=(j/3)*8;
+    const rotX=(py,pz,ang)=>{const c=Math.cos(ang),sn=Math.sin(ang);
+      return [py*c-pz*sn,py*sn+pz*c];};
+    let yy=basePos[j+1],zz=basePos[j+2];
+    const thighW=gw[gi+2]+gw[gi+3],shinW=gw[gi+4]+gw[gi+5],spineW=gw[gi+1];
+    if(thighW>0.01){const [ry,rz]=rotX(yy-0.98,zz+0.13,-bend*0.45);
+      yy+=(ry+0.98-yy)*thighW;zz+=(rz-0.13-zz)*thighW;}
+    if(shinW>0.01){const [ry,rz]=rotX(yy-0.52,zz+0.11,bend*0.65);
+      yy+=(ry+0.52-yy)*shinW;zz+=(rz-0.11-zz)*shinW;}
+    if(spineW>0.01){const [ry,rz]=rotX(yy-1.05,zz+0.13,-bend*0.22);
+      yy+=(ry+1.05-yy)*spineW;zz+=(rz-0.13-zz)*spineW;}
+    boneY=yy-basePos[j+1];boneZ=zz-basePos[j+2];
+    pa[j+1]=(basePos[j+1]+boneY+resA[j+1]*resCoef.a+resB[j+1]*resCoef.b+resC[j+1]*resCoef.c)*squash+r.y*w;
     const nz=Math.sign(basePos[j+2]+0.11);
     const muscle=muscleAct*0.014*(Math.exp(-((basePos[j+1]-0.72)**2)/0.03)+Math.exp(-((basePos[j+1]-0.38)**2)/0.02));
     pa[j]+=Math.sign(basePos[j])*muscle;
-    pa[j+2]=basePos[j+2]+resA[j+2]*resCoef.a+resB[j+2]*resCoef.b+resC[j+2]*resCoef.c+nz*(-r.y*0.55*w)+nz*muscle
-      -bend*0.10*Math.exp(-((basePos[j+1]-0.52)**2)/0.02)
-      -bend*0.05*Math.exp(-((basePos[j+1]-0.95)**2)/0.03);
+    pa[j+2]=basePos[j+2]+boneZ+resA[j+2]*resCoef.a+resB[j+2]*resCoef.b+resC[j+2]*resCoef.c+nz*(-r.y*0.55*w)+nz*muscle;
   }
   geo.attributes.position.needsUpdate=true;
   geo.computeVertexNormals();
