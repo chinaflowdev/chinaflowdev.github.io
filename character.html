@@ -96,9 +96,9 @@ function animate(){
   const jumpVel=dt>0?(jump-prevJump)/dt:0;prevJump=jump;
   muscleAct=Math.min(1,Math.abs(bend-prevBend)/Math.max(dt,0.001)*0.55+bend*0.45);prevBend=bend;
   for(const r of softRegions){
-    r.vy+=(-r.k*(r.y+jumpVel*0.028)-r.c*r.vy-2.2)*dt;
+    r.vy+=(-r.k*(r.y+jumpVel*0.02)-r.c*r.vy-2.2)*dt;
     r.vx+=(-r.k*r.x-r.c*r.vx+jumpVel*0.35)*dt;
-    r.y=Math.max(-0.045,Math.min(0.045,r.y+r.vy*dt));r.x=Math.max(-0.03,Math.min(0.03,r.x+r.vx*dt));
+    r.y=Math.max(-0.032,Math.min(0.032,r.y+r.vy*dt));r.x=Math.max(-0.03,Math.min(0.03,r.x+r.vx*dt));
   }
   const pa=geo.attributes.position.array;
   for(let i=0;i<nv;i++){
