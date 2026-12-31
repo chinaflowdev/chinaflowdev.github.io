@@ -33,7 +33,7 @@ const key=new THREE.DirectionalLight(0xffe8c8,2.4);key.position.set(3,5,2);key.c
 const rim=new THREE.DirectionalLight(0x9db8ff,1.1);rim.position.set(-3,3,-3);scene.add(rim);
 const ground=new THREE.Mesh(new THREE.CircleGeometry(2.6,48),new THREE.MeshStandardMaterial({color:0x241e17,roughness:1}));
 ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
-const buf=await (await fetch('character_mesh_v5.bin')).arrayBuffer();
+const buf=await (await fetch('character_mesh_v6.bin')).arrayBuffer();
 const dv=new DataView(buf);
 const nv=dv.getUint32(0,true),nf=dv.getUint32(4,true);
 const pos=new Float32Array(buf,8,nv*3);
