@@ -10,7 +10,7 @@ button.on{background:#c9a86a;color:#1c1710;border-color:#c9a86a}
 </style></head><body>
 <a id="about" href="https://x.com/_chinaflow" target="_blank">𝕏 关于我</a>
 <div id="hud"><h1 id="t">代码女性角色 <span style="font-size:12px;color:#b8ae9c">▾</span></h1>
-<div id="body"><p>Anny 女性网格。皮肤次表面近似，眼睛着色器式分层，服装截面片。跳跃看软组织。</p>
+<div id="body"><p>Anny 女性网格。残差三组滑杆，跳跃看软组织。</p>
 <div class="row"><button id="b-skin" class="on">皮肤</button><button id="b-wire">线框</button><button id="b-spin" class="on">旋转</button><button id="b-jump">跳跃</button></div>
 <div style="margin-top:8px;font-size:12px;color:#b8ae9c">
 <label>肩髋 <input id="r-a" type="range" min="-1" max="1" step="0.01" value="0" style="width:130px"></label><br>
@@ -65,40 +65,6 @@ wire.visible=false;scene.add(wire);
 const basePos=pos.slice();
 let soft={x:0,y:0,z:0,vx:0,vy:0,vz:0};
 let jumpT=-1;
-function makeEye(x){
-  const g=new THREE.Group();
-  const white=new THREE.Mesh(new THREE.SphereGeometry(0.016,24,18),
-    new THREE.MeshPhysicalMaterial({color:0xffffff,roughness:.15,clearcoat:1}));
-  const iris=new THREE.Mesh(new THREE.CircleGeometry(0.0105,24),
-    new THREE.MeshBasicMaterial({color:0x4a2c18}));
-  iris.position.z=0.0145;
-  const pupil=new THREE.Mesh(new THREE.CircleGeometry(0.005,20),
-    new THREE.MeshBasicMaterial({color:0x0a0605}));
-  pupil.position.z=0.0152;
-  const glint=new THREE.Mesh(new THREE.CircleGeometry(0.0032,12),
-    new THREE.MeshBasicMaterial({color:0xffffff}));
-  glint.position.set(0.003,0.004,0.0158);
-  g.add(white,iris,pupil,glint);
-  g.position.set(x,1.685,-0.018);
-  return g;
-}
-const eyeL=makeEye(-0.032),eyeR=makeEye(0.032);
-scene.add(eyeL,eyeR);
-// 服装：上衣截面片 + 裙片，贴身体表面外扩
-function garment(y0,y1,r0,r1,color,cz= -0.08,zs=0.92){
-  const pts=[];
-  for(let i=0;i<=20;i++){
-    const t=i/20,y=y0+(y1-y0)*t,r=r0+(r1-r0)*t;
-    pts.push(new THREE.Vector2(r,y));
-  }
-  const g=new THREE.LatheGeometry(pts,40);
-  const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color,roughness:.7,side:THREE.DoubleSide}));
-  m.scale.set(1,1,zs);m.position.z=cz;
-  return m;
-}
-const top=garment(1.16,1.47,0.185,0.205,0x8a4a5a,-0.075,0.95);
-const skirt=garment(0.76,1.07,0.265,0.215,0x3a3f52,-0.13,0.92);
-scene.add(top,skirt);
 const clock=new THREE.Clock();
 function animate(){
   requestAnimationFrame(animate);
@@ -108,10 +74,6 @@ function animate(){
   const jump=jumpT>=0?Math.sin(Math.min((t-jumpT)/0.9,1)*Math.PI)*0.16:0;
   if(jumpT>=0&&(t-jumpT)>0.95)jumpT=-1;
   skin.position.y+=jump;wire.position.y=skin.position.y;
-  const blink=(t%3.7)<0.12?0.12:1;
-  eyeL.scale.y=blink;eyeR.scale.y=blink;
-  eyeL.position.y=1.685+skin.position.y;eyeR.position.y=eyeL.position.y;
-  top.position.y=skin.position.y;skirt.position.y=skin.position.y*0.7;
   const k=90,c=7;
   soft.vy+=(-k*(soft.y+jump*0.85)-c*soft.vy-1.2)*dt;
   soft.vx+=(-k*soft.x-c*soft.vx+Math.sin(t*1.4)*0.6)*dt;
