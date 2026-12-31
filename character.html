@@ -33,7 +33,7 @@ const key=new THREE.DirectionalLight(0xffe8c8,2.4);key.position.set(3,5,2);key.c
 const rim=new THREE.DirectionalLight(0x9db8ff,1.1);rim.position.set(-3,3,-3);scene.add(rim);
 const ground=new THREE.Mesh(new THREE.CircleGeometry(2.6,48),new THREE.MeshStandardMaterial({color:0x241e17,roughness:1}));
 ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
-const buf=await (await fetch('character_mesh_v2.bin')).arrayBuffer();
+const buf=await (await fetch('character_mesh_v3.bin')).arrayBuffer();
 const dv=new DataView(buf);
 const nv=dv.getUint32(0,true),nf=dv.getUint32(4,true);
 const pos=new Float32Array(buf,8,nv*3);
@@ -63,7 +63,10 @@ skin.castShadow=true;scene.add(skin);
 const wire=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0xc9a86a,wireframe:true,transparent:true,opacity:.25}));
 wire.visible=false;scene.add(wire);
 const basePos=pos.slice();
-let soft={x:0,y:0,z:0,vx:0,vy:0,vz:0};
+const softRegions=[
+ {yMin:1.22,k:55,c:4.5,x:0,y:0,vx:0,vy:0},
+ {yMin:0.85,k:70,c:5.5,x:0,y:0,vx:0,vy:0},
+ {yMin:0,k:90,c:7,x:0,y:0,vx:0,vy:0}];
 let jumpT=-1;
 const clock=new THREE.Clock();
 function animate(){
@@ -74,16 +77,18 @@ function animate(){
   const jump=jumpT>=0?Math.sin(Math.min((t-jumpT)/0.9,1)*Math.PI)*0.16:0;
   if(jumpT>=0&&(t-jumpT)>0.95)jumpT=-1;
   skin.position.y+=jump;wire.position.y=skin.position.y;
-  const k=90,c=7;
-  soft.vy+=(-k*(soft.y+jump*0.85)-c*soft.vy-1.2)*dt;
-  soft.vx+=(-k*soft.x-c*soft.vx+Math.sin(t*1.4)*0.6)*dt;
-  soft.y+=soft.vy*dt;soft.x+=soft.vx*dt;
+  for(const r of softRegions){
+    r.vy+=(-r.k*(r.y+jump*0.9)-r.c*r.vy-2.2)*dt;
+    r.vx+=(-r.k*r.x-r.c*r.vx+Math.sin(t*1.4)*0.5)*dt;
+    r.y+=r.vy*dt;r.x+=r.vx*dt;
+  }
   const pa=geo.attributes.position.array;
   for(let i=0;i<nv;i++){
     const w=softW[i],j=i*3;
-    pa[j]=basePos[j]+resA[j]*resCoef.a+resB[j]*resCoef.b+resC[j]*resCoef.c+soft.x*w;
-    pa[j+1]=basePos[j+1]+resA[j+1]*resCoef.a+resB[j+1]*resCoef.b+resC[j+1]*resCoef.c+soft.y*w;
-    pa[j+2]=basePos[j+2]+resA[j+2]*resCoef.a+resB[j+2]*resCoef.b+resC[j+2]*resCoef.c+Math.abs(soft.y)*0.35*w;
+    const r=basePos[j+1]>1.22?softRegions[0]:basePos[j+1]>0.85?softRegions[1]:softRegions[2];
+    pa[j]=basePos[j]+resA[j]*resCoef.a+resB[j]*resCoef.b+resC[j]*resCoef.c+r.x*w;
+    pa[j+1]=basePos[j+1]+resA[j+1]*resCoef.a+resB[j+1]*resCoef.b+resC[j+1]*resCoef.c+r.y*w;
+    pa[j+2]=basePos[j+2]+resA[j+2]*resCoef.a+resB[j+2]*resCoef.b+resC[j+2]*resCoef.c-r.y*0.45*w;
   }
   geo.attributes.position.needsUpdate=true;
   geo.computeVertexNormals();
