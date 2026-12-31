@@ -118,6 +118,12 @@ function animate(){
     boneY=yy-basePos[j+1];boneZ=zz-basePos[j+2];
     pa[j+1]=(basePos[j+1]+boneY+resA[j+1]*resCoef.a+resB[j+1]*resCoef.b+resC[j+1]*resCoef.c)*squash+r.y*w;
     const nz=Math.sign(basePos[j+2]+0.11);
+    // 视频式软体：沿重力拉长、垂直摊开，体积守恒
+    const stretch=1+r.y*1.6,spread=1/Math.sqrt(Math.max(0.6,stretch));
+    if(w>0.05&&basePos[j+1]>1.15){
+      const cx=Math.sign(basePos[j])*0.075;
+      pa[j]=cx+(pa[j]-cx)*(1+(spread-1)*w);
+    }
     const muscle=muscleAct*0.014*(Math.exp(-((basePos[j+1]-0.72)**2)/0.03)+Math.exp(-((basePos[j+1]-0.38)**2)/0.02));
     pa[j]+=Math.sign(basePos[j])*muscle;
     pa[j+2]=basePos[j+2]+boneZ+resA[j+2]*resCoef.a+resB[j+2]*resCoef.b+resC[j+2]*resCoef.c+nz*(-r.y*0.55*w)+nz*muscle;
