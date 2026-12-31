@@ -18,7 +18,7 @@ canvas{display:block}
 <a id="about" href="https://x.com/_chinaflow" target="_blank">𝕏 关于我</a>
 <div id="hud"><h1>代码人体</h1><p>骨架、肌肉、软组织全是代码算的。拖动旋转，滚轮缩放。切换层看结构，动起来看肌肉收缩和软组织晃动。</p>
 <div class="row">
-<button id="b-skel" class="on">骨架</button><button id="b-musc" class="on">肌肉</button><button id="b-soft" class="on">软组织</button><button id="b-skin">皮肤</button>
+<button id="b-skel">骨架</button><button id="b-musc">肌肉</button><button id="b-soft" class="on">软组织</button><button id="b-skin" class="on">皮肤</button>
 </div>
 <div class="row">
 <button data-pose="stand" class="pose on">站立</button><button data-pose="walk" class="pose">走路</button><button data-pose="raise" class="pose">抬手</button><button data-pose="jump" class="pose">跳跃</button>
@@ -117,8 +117,8 @@ const softs=[
  makeSoft('spine',[0,-0.01,0.105],0.075), // 腹部
 ];
 // ---- 皮肤：半透明躯干壳 + 四肢管，罩在外面 ----
-const skinGroup=new THREE.Group();scene.add(skinGroup);skinGroup.visible=false;
-const skinMat=new THREE.MeshStandardMaterial({color:0xf0c8a8,roughness:.5,transparent:true,opacity:.38,depthWrite:false});
+const skinGroup=new THREE.Group();scene.add(skinGroup);
+const skinMat=new THREE.MeshStandardMaterial({color:0xf0c8a8,roughness:.5,transparent:true,opacity:.92,depthWrite:false});
 const skinMeshes=[];
 for(const [a,b,r] of [['pelvis','chest',0.165],['chest','neck',0.13],['shoulderL','elbowL',0.062],['shoulderR','elbowR',0.062],
  ['elbowL','wristL',0.048],['elbowR','wristR',0.048],['hipL','kneeL',0.095],['hipR','kneeR',0.095],['kneeL','ankleL',0.062],['kneeR','ankleR',0.062]]){
@@ -163,6 +163,7 @@ function setPose(t){
     joints.chest.rotation.x=b;joints.shoulderL.rotation.z=1.35+b;joints.shoulderR.rotation.z=-1.35-b;
   }
 }
+skelGroup.visible=false;muscGroup.visible=false;
 let muscScale=1,stiff=0.35,grav=1;
 function updateLayers(dt){
   root.updateMatrixWorld(true);
